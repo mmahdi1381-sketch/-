@@ -32,6 +32,7 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 --decode > panjomestan-release.jks
           else
             keytool -genkeypair -v \
+            -storetype JKS \
               -keystore panjomestan-release.jks \
               -storepass "$STORE_PASSWORD" \
               -keypass "$KEY_PASSWORD" \
