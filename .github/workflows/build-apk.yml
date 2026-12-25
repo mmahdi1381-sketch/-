@@ -42,7 +42,12 @@ jobs:
               -validity 10000 \
               -dname "CN=Panjomestan, O=Panjomestan, C=DE"
           fi
-
+      - name: Save permanent signing key
+        uses: actions/upload-artifact@v4
+        with:
+          name: Panjomestan-Signing-Key
+          path: panjomestan-release.jks
+          retention-days: 1
       - name: Configure release signing
         run: |
           sed -i 's/keyAlias = "upload"/keyAlias = "panjomestan"/' app/build.gradle.kts
