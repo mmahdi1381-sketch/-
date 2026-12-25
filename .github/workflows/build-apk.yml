@@ -60,11 +60,3 @@ jobs:
         with:
           name: Panjomestan-APK
           path: app/build/outputs/apk/release/*.apk
-
-      - name: Save signing key for backup
-        if: ${{ !secrets.RELEASE_KEYSTORE_BASE64 }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: Panjomestan-Signing-Key-BACKUP
-          path: panjomestan-release.jks
-          retention-days: 7
