@@ -1,0 +1,70 @@
+
+name: Build Panjomestan APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Prepare signing key
+        env:
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > panjomestan-release.jks
+          else
+            keytool -genkeypair -v \
+              -keystore panjomestan-release.jks \
+              -storepass "$STORE_PASSWORD" \
+              -keypass "$KEY_PASSWORD" \
+              -alias panjomestan \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Panjomestan, O=Panjomestan, C=DE"
+          fi
+
+      - name: Configure release signing
+        run: |
+          sed -i 's/keyAlias = "upload"/keyAlias = "panjomestan"/' app/build.gradle.kts
+
+      - name: Build signed APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/panjomestan-release.jks
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Panjomestan-APK
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Save signing key for backup
+        if: ${{ !secrets.RELEASE_KEYSTORE_BASE64 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Panjomestan-Signing-Key-BACKUP
+          path: panjomestan-release.jks
+          retention-days: 7
