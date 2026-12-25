@@ -1,0 +1,6 @@
+{
+  "name": "پنجمستان",
+  "description": "دهکده آموزشی و ماجراجویانه برای یادگیری تعاملی، بازی، مأموریت و کشف دانش همراه با یوزی.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

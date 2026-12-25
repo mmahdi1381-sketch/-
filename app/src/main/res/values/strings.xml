@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">پنجمستان</string>
+    <string name="app_slogan">یاد بگیر، کشف کن، ماجراجویی کن!</string>
+    <string name="nav_home">خانه</string>
+    <string name="nav_learn">یادگیری</string>
+    <string name="nav_games">بازی‌ها</string>
+    <string name="nav_map">نقشه</string>
+    <string name="nav_profile">پروفایل</string>
+    <string name="mascot_desc">یوزی، یوزپلنگ راهنمای پنجمستان</string>
+    <string name="village_hero_desc">دهکده آموزشی پنجمستان</string>
+    <string name="onboarding_discover_desc">یوزی در حال کشف کتاب و دنیای دانایی</string>
+    <string name="adventure_map_desc">نقشه ماجراجویی پنجمستان</string>
+    <string name="offline_demo_notice">نسخه آزمایشی آفلاین — اطلاعات به‌صورت محلی روی دستگاه ذخیره می‌شوند.</string>
+</resources>
