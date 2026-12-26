@@ -155,6 +155,7 @@ fun HomeScreen(
                             label = "معرفی دهکده",
                             onClick = { voice?.speakWelcome(profile.displayName) },
                             isAccent = true,
+                            compact = true,
                             testTag = "home_yoozi_voice_button"
                         )
                         Box {

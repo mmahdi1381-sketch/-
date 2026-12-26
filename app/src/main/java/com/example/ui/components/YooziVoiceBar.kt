@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -201,36 +203,49 @@ fun YooziSpeakPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isAccent: Boolean = false,
+    compact: Boolean = false,
     testTag: String = "yoozi_speak_pill"
 ) {
-    Surface(
+    val visualHeight = if (compact) 30.dp else 48.dp
+    val horizontalPadding = if (compact) 8.dp else 12.dp
+    val iconSize = if (compact) 14.dp else 18.dp
+    val spacing = if (compact) 3.dp else 5.dp
+    val textStyle = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+
+    Box(
         modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick)
+            .minimumInteractiveComponentSize()
+            .clickable(role = Role.Button, onClick = onClick)
             .testTag(testTag),
-        shape = RoundedCornerShape(50),
-        color = if (isAccent) AdventureOrange else GoldenYellow,
-        border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.7f)),
-        shadowElevation = 2.dp
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        Surface(
+            modifier = Modifier.height(visualHeight),
+            shape = RoundedCornerShape(50),
+            color = if (isAccent) AdventureOrange else GoldenYellow,
+            border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.7f)),
+            shadowElevation = if (compact) 1.dp else 2.dp
         ) {
-            Icon(
-                imageVector = if (isAccent) Icons.Rounded.RecordVoiceOver else Icons.Rounded.VolumeUp,
-                contentDescription = label,
-                tint = if (isAccent) PureWhite else DeepBlue,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (isAccent) PureWhite else DeepBlue,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = horizontalPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing)
+            ) {
+                Icon(
+                    imageVector = if (isAccent) Icons.Rounded.RecordVoiceOver else Icons.Rounded.VolumeUp,
+                    contentDescription = label,
+                    tint = if (isAccent) PureWhite else DeepBlue,
+                    modifier = Modifier.size(iconSize)
+                )
+                Text(
+                    text = label,
+                    style = textStyle,
+                    color = if (isAccent) PureWhite else DeepBlue,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }
