@@ -65,6 +65,25 @@ data class UserProfile(
 }
 
 @Immutable
+data class SavedAccount(
+    val id: String,
+    val username: String,
+    val displayName: String,
+    val grade: String,
+    val role: UserRole,
+    val avatarIndex: Int,
+    val passwordHash: String = "",
+    val totalXp: Int = 180,
+    val totalStars: Int = 48,
+    val streakDays: Int = 4,
+    val learningMinutesToday: Int = 25,
+    val completedLessonIds: Set<String> = emptySet(),
+    val lastActiveMillis: Long = System.currentTimeMillis()
+) {
+    val hasPassword: Boolean get() = passwordHash.isNotEmpty()
+}
+
+@Immutable
 data class SubjectModel(
     val id: SubjectId,
     val titleFa: String,

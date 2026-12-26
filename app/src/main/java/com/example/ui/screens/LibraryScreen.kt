@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.remote.WordPressPost
+import com.example.data.remote.WordPressPostsUiState
 import com.example.data.seed.SeedContent
 import com.example.domain.model.LibraryCategory
 import com.example.domain.model.LibraryResource
@@ -58,6 +61,10 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MathExpressionCard
 import com.example.ui.components.PanjomestanTopBar
 import com.example.ui.components.TextbookImageCard
+import com.example.ui.components.WordPressArticleReaderScreen
+import com.example.ui.components.WordPressPostCard
+import com.example.ui.components.WordPressPostsHeader
+import com.example.ui.components.WordPressPostsStateCard
 import com.example.ui.components.subjectStyle
 import com.example.ui.theme.AdventureOrange
 import com.example.ui.theme.BorderSoft
@@ -78,16 +85,27 @@ fun LibraryScreen(
     onBack: () -> Unit,
     onToggleBookmark: (String) -> Unit,
     onRecordView: (String) -> Unit,
+    onLoadWordPressPosts: () -> Unit = {},
+    onRefreshWordPressPosts: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(LibraryCategory.ALL) }
     var onlyBookmarks by remember { mutableStateOf(false) }
     var selectedResource by remember { mutableStateOf<LibraryResource?>(null) }
+    var selectedWordPressPost by remember { mutableStateOf<WordPressPost?>(null) }
     var downloadedIds by remember { mutableStateOf(setOf<String>()) }
 
+    LaunchedEffect(Unit) {
+        onLoadWordPressPosts()
+    }
+
     BackHandler {
-        if (selectedResource != null) selectedResource = null else onBack()
+        when {
+            selectedWordPressPost != null -> selectedWordPressPost = null
+            selectedResource != null -> selectedResource = null
+            else -> onBack()
+        }
     }
 
     val filtered = SeedContent.libraryResources.filter { res ->
@@ -108,7 +126,12 @@ fun LibraryScreen(
             .fillMaxSize()
             .background(WarmCream)
     ) {
-        if (selectedResource != null) {
+        if (selectedWordPressPost != null) {
+            WordPressArticleReaderScreen(
+                post = selectedWordPressPost!!,
+                onBack = { selectedWordPressPost = null }
+            )
+        } else if (selectedResource != null) {
             val res = selectedResource!!
             val isBookmarked = uiState.bookmarkedResourceIds.contains(res.id)
             val isDownloaded = downloadedIds.contains(res.id)
@@ -339,6 +362,49 @@ fun LibraryScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    if (searchQuery.isBlank() && selectedCategory == LibraryCategory.ALL && !onlyBookmarks) {
+                        val wpState = uiState.wordPressState
+                        item {
+                            WordPressPostsHeader(
+                                isLoading = wpState is WordPressPostsUiState.Loading,
+                                onRefresh = onRefreshWordPressPosts,
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .testTag("library_wordpress_section")
+                            )
+                        }
+                        when (wpState) {
+                            is WordPressPostsUiState.Success -> {
+                                items(
+                                    items = wpState.posts,
+                                    key = { "wp_${it.id}" }
+                                ) { post ->
+                                    WordPressPostCard(
+                                        post = post,
+                                        onClick = { selectedWordPressPost = post }
+                                    )
+                                }
+                            }
+                            else -> {
+                                item {
+                                    WordPressPostsStateCard(
+                                        state = wpState,
+                                        onRetry = onRefreshWordPressPosts
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            Text(
+                                text = "کتابخانه محلی و آفلاین",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = DeepBlue,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
                         }
                     }
 

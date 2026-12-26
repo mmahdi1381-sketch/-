@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.audio.LocalYooziVoice
 import com.example.domain.model.LessonModel
 import com.example.domain.model.SubjectId
 import com.example.ui.components.AnimatedContactFab
@@ -25,6 +27,7 @@ import com.example.ui.components.AnimatedMusicFab
 import com.example.ui.components.CelebrationDialog
 import com.example.ui.components.MainTab
 import com.example.ui.components.PanjomestanBottomBar
+import com.example.ui.components.YooziVoiceOverlayBar
 import com.example.ui.screens.AdventureMapScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ContactUsScreen
@@ -59,6 +62,7 @@ fun PanjomestanRoot(
     var root by remember { mutableStateOf(RootDestination.SPLASH) }
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var overlay by remember { mutableStateOf(OverlayScreen.NONE) }
+    val voice = LocalYooziVoice.current
 
     var pendingSubjectId by remember { mutableStateOf<SubjectId?>(null) }
     var pendingLesson by remember { mutableStateOf<LessonModel?>(null) }
@@ -74,6 +78,7 @@ fun PanjomestanRoot(
         when (destination) {
             RootDestination.SPLASH -> {
                 SplashScreen(
+                    isReady = uiState.isReady,
                     onFinished = {
                         root = when {
                             uiState.profile.onboardingCompleted && uiState.profile.isLoggedIn -> RootDestination.MAIN
@@ -95,11 +100,31 @@ fun PanjomestanRoot(
 
             RootDestination.AUTH -> {
                 AuthScreen(
-                    onAuthenticated = { name, grade, role, avatarIndex ->
-                        viewModel.completeAuth(name, grade, role, avatarIndex)
-                        currentTab = MainTab.HOME
-                        overlay = OverlayScreen.NONE
-                        root = RootDestination.MAIN
+                    savedAccounts = uiState.savedAccounts,
+                    onQuickLogin = { account ->
+                        viewModel.quickLoginAccount(account) {
+                            currentTab = MainTab.HOME
+                            overlay = OverlayScreen.NONE
+                            root = RootDestination.MAIN
+                        }
+                    },
+                    onDeleteAccount = viewModel::deleteSavedAccount,
+                    onAuthenticated = { username, password, name, grade, role, avatarIndex, isNewRegistration, onError ->
+                        viewModel.loginOrRegister(
+                            username = username,
+                            password = password,
+                            name = name,
+                            grade = grade,
+                            role = role,
+                            avatarIndex = avatarIndex,
+                            isNewRegistration = isNewRegistration,
+                            onError = onError,
+                            onSuccess = {
+                                currentTab = MainTab.HOME
+                                overlay = OverlayScreen.NONE
+                                root = RootDestination.MAIN
+                            }
+                        )
                     }
                 )
             }
@@ -155,7 +180,9 @@ fun PanjomestanRoot(
                                 uiState = uiState,
                                 onBack = { overlay = OverlayScreen.NONE },
                                 onToggleBookmark = viewModel::toggleBookmark,
-                                onRecordView = viewModel::recordResourceView
+                                onRecordView = viewModel::recordResourceView,
+                                onLoadWordPressPosts = { viewModel.loadWordPressPosts(forceRefresh = false) },
+                                onRefreshWordPressPosts = { viewModel.loadWordPressPosts(forceRefresh = true) }
                             )
 
                             OverlayScreen.PARENT -> ParentDashboardScreen(
@@ -286,6 +313,11 @@ fun PanjomestanRoot(
                                 }
                             }
                         }
+                        YooziVoiceOverlayBar(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 4.dp)
+                        )
                     }
                 }
             }
@@ -294,6 +326,9 @@ fun PanjomestanRoot(
 
     // Animated Yoozi Celebration Dialog
     uiState.celebration?.let { celebration ->
+        LaunchedEffect(celebration.titleFa, celebration.messageFa) {
+            voice?.speakCelebration(celebration.titleFa, celebration.messageFa)
+        }
         CelebrationDialog(
             state = celebration,
             onDismiss = viewModel::dismissCelebration

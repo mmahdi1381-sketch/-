@@ -6,10 +6,15 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.model.SavedAccount
 import com.example.domain.model.UserProfile
 import com.example.domain.model.UserRole
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
 
 private val Context.panjomestanDataStore by preferencesDataStore(name = "panjomestan_prefs")
 
@@ -17,6 +22,8 @@ class UserPreferences(private val context: Context) {
     private object Keys {
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
+        val ACTIVE_ACCOUNT_ID = stringPreferencesKey("active_account_id")
+        val SAVED_ACCOUNTS_JSON = stringPreferencesKey("saved_accounts_json")
         val DISPLAY_NAME = stringPreferencesKey("display_name")
         val GRADE = stringPreferencesKey("grade")
         val ROLE = stringPreferencesKey("role")
@@ -34,11 +41,13 @@ class UserPreferences(private val context: Context) {
     }
 
     val userProfileFlow: Flow<UserProfile> = context.panjomestanDataStore.data.map { prefs ->
+        val role = prefs[Keys.ROLE]?.let { runCatching { UserRole.valueOf(it) }.getOrNull() }
+            ?: UserRole.STUDENT
         UserProfile(
+            id = prefs[Keys.ACTIVE_ACCOUNT_ID] ?: "local_student_1",
             displayName = prefs[Keys.DISPLAY_NAME] ?: "آرش",
             grade = prefs[Keys.GRADE] ?: "پایه پنجم",
-            role = prefs[Keys.ROLE]?.let { runCatching { UserRole.valueOf(it) }.getOrNull() }
-                ?: UserRole.STUDENT,
+            role = role,
             avatarIndex = prefs[Keys.AVATAR_INDEX] ?: 0,
             isLoggedIn = prefs[Keys.IS_LOGGED_IN] ?: false,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
@@ -55,17 +64,239 @@ class UserPreferences(private val context: Context) {
         )
     }
 
+    val savedAccountsFlow: Flow<List<SavedAccount>> = context.panjomestanDataStore.data.map { prefs ->
+        decodeAccounts(prefs[Keys.SAVED_ACCOUNTS_JSON])
+            .sortedByDescending { it.lastActiveMillis }
+    }
+
+    suspend fun awaitInitialLoad() {
+        context.panjomestanDataStore.data.first()
+    }
+
     suspend fun setOnboardingCompleted(completed: Boolean) {
         context.panjomestanDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
     }
 
-    suspend fun completeAuth(name: String, grade: String, role: UserRole, avatarIndex: Int) {
-        context.panjomestanDataStore.edit {
-            it[Keys.IS_LOGGED_IN] = true
-            it[Keys.DISPLAY_NAME] = name.ifBlank { "قهرمان پنجمستان" }
-            it[Keys.GRADE] = grade.ifBlank { "پایه پنجم" }
-            it[Keys.ROLE] = role.name
-            it[Keys.AVATAR_INDEX] = avatarIndex
+    suspend fun registerOrSwitchAccount(
+        username: String,
+        password: String,
+        name: String,
+        grade: String,
+        role: UserRole,
+        avatarIndex: Int,
+        isNewRegistration: Boolean,
+        previousCompletedLessons: Set<String>
+    ): SavedAccount {
+        val cleanName = name.trim().ifBlank {
+            when (role) {
+                UserRole.STUDENT -> "قهرمان پنجمستان"
+                UserRole.PARENT -> "والد گرامی"
+                UserRole.TEACHER -> "معلم گرامی"
+            }
+        }
+        val cleanUser = username.trim().ifBlank { cleanName }
+        val accountId = normalizeId(cleanUser)
+        val hashed = if (password.isNotBlank()) hashPassword(password.trim()) else ""
+        lateinit var activeAccount: SavedAccount
+
+        context.panjomestanDataStore.edit { prefs ->
+            val accounts = decodeAccounts(prefs[Keys.SAVED_ACCOUNTS_JSON]).toMutableList()
+
+            // First snapshot previously active account so nothing is ever lost
+            val prevId = prefs[Keys.ACTIVE_ACCOUNT_ID]
+            if (!prevId.isNullOrBlank() && prevId != accountId) {
+                val prevIdx = accounts.indexOfFirst { it.id == prevId }
+                if (prevIdx >= 0) {
+                    accounts[prevIdx] = accounts[prevIdx].copy(
+                        displayName = prefs[Keys.DISPLAY_NAME] ?: accounts[prevIdx].displayName,
+                        grade = prefs[Keys.GRADE] ?: accounts[prevIdx].grade,
+                        role = prefs[Keys.ROLE]?.let { runCatching { UserRole.valueOf(it) }.getOrNull() }
+                            ?: accounts[prevIdx].role,
+                        avatarIndex = prefs[Keys.AVATAR_INDEX] ?: accounts[prevIdx].avatarIndex,
+                        totalXp = prefs[Keys.TOTAL_XP] ?: accounts[prevIdx].totalXp,
+                        totalStars = prefs[Keys.TOTAL_STARS] ?: accounts[prevIdx].totalStars,
+                        streakDays = prefs[Keys.STREAK_DAYS] ?: accounts[prevIdx].streakDays,
+                        learningMinutesToday = prefs[Keys.LEARNING_MINUTES] ?: accounts[prevIdx].learningMinutesToday,
+                        completedLessonIds = previousCompletedLessons,
+                        lastActiveMillis = System.currentTimeMillis()
+                    )
+                }
+            }
+
+            val existingIdx = accounts.indexOfFirst { it.id == accountId }
+            activeAccount = if (existingIdx >= 0 && !isNewRegistration) {
+                accounts[existingIdx].copy(
+                    lastActiveMillis = System.currentTimeMillis()
+                )
+            } else if (existingIdx >= 0 && isNewRegistration) {
+                accounts[existingIdx].copy(
+                    username = cleanUser,
+                    displayName = cleanName,
+                    grade = grade.ifBlank { "پایه پنجم" },
+                    role = role,
+                    avatarIndex = avatarIndex,
+                    passwordHash = if (hashed.isNotEmpty()) hashed else accounts[existingIdx].passwordHash,
+                    lastActiveMillis = System.currentTimeMillis()
+                )
+            } else {
+                SavedAccount(
+                    id = accountId,
+                    username = cleanUser,
+                    displayName = cleanName,
+                    grade = grade.ifBlank { "پایه پنجم" },
+                    role = role,
+                    avatarIndex = avatarIndex,
+                    passwordHash = hashed,
+                    totalXp = 0,
+                    totalStars = 0,
+                    streakDays = 1,
+                    learningMinutesToday = 0,
+                    completedLessonIds = emptySet(),
+                    lastActiveMillis = System.currentTimeMillis()
+                )
+            }
+
+            if (existingIdx >= 0) {
+                accounts[existingIdx] = activeAccount
+            } else {
+                accounts.add(activeAccount)
+            }
+
+            prefs[Keys.ONBOARDING_COMPLETED] = true
+            prefs[Keys.IS_LOGGED_IN] = true
+            prefs[Keys.ACTIVE_ACCOUNT_ID] = activeAccount.id
+            prefs[Keys.DISPLAY_NAME] = activeAccount.displayName
+            prefs[Keys.GRADE] = activeAccount.grade
+            prefs[Keys.ROLE] = activeAccount.role.name
+            prefs[Keys.AVATAR_INDEX] = activeAccount.avatarIndex
+            prefs[Keys.TOTAL_XP] = activeAccount.totalXp
+            prefs[Keys.TOTAL_STARS] = activeAccount.totalStars
+            prefs[Keys.STREAK_DAYS] = activeAccount.streakDays
+            prefs[Keys.LEARNING_MINUTES] = activeAccount.learningMinutesToday
+            prefs[Keys.SAVED_ACCOUNTS_JSON] = encodeAccounts(accounts)
+        }
+
+        return activeAccount
+    }
+
+    suspend fun quickLoginSavedAccount(
+        accountId: String,
+        previousCompletedLessons: Set<String>
+    ): SavedAccount? {
+        var restored: SavedAccount? = null
+        context.panjomestanDataStore.edit { prefs ->
+            val accounts = decodeAccounts(prefs[Keys.SAVED_ACCOUNTS_JSON]).toMutableList()
+            val prevId = prefs[Keys.ACTIVE_ACCOUNT_ID]
+            if (!prevId.isNullOrBlank() && prevId != accountId) {
+                val prevIdx = accounts.indexOfFirst { it.id == prevId }
+                if (prevIdx >= 0) {
+                    accounts[prevIdx] = accounts[prevIdx].copy(
+                        displayName = prefs[Keys.DISPLAY_NAME] ?: accounts[prevIdx].displayName,
+                        grade = prefs[Keys.GRADE] ?: accounts[prevIdx].grade,
+                        role = prefs[Keys.ROLE]?.let { runCatching { UserRole.valueOf(it) }.getOrNull() }
+                            ?: accounts[prevIdx].role,
+                        avatarIndex = prefs[Keys.AVATAR_INDEX] ?: accounts[prevIdx].avatarIndex,
+                        totalXp = prefs[Keys.TOTAL_XP] ?: accounts[prevIdx].totalXp,
+                        totalStars = prefs[Keys.TOTAL_STARS] ?: accounts[prevIdx].totalStars,
+                        streakDays = prefs[Keys.STREAK_DAYS] ?: accounts[prevIdx].streakDays,
+                        learningMinutesToday = prefs[Keys.LEARNING_MINUTES] ?: accounts[prevIdx].learningMinutesToday,
+                        completedLessonIds = previousCompletedLessons
+                    )
+                }
+            }
+            val targetIdx = accounts.indexOfFirst { it.id == accountId }
+            if (targetIdx >= 0) {
+                val target = accounts[targetIdx].copy(lastActiveMillis = System.currentTimeMillis())
+                accounts[targetIdx] = target
+                restored = target
+                prefs[Keys.ONBOARDING_COMPLETED] = true
+                prefs[Keys.IS_LOGGED_IN] = true
+                prefs[Keys.ACTIVE_ACCOUNT_ID] = target.id
+                prefs[Keys.DISPLAY_NAME] = target.displayName
+                prefs[Keys.GRADE] = target.grade
+                prefs[Keys.ROLE] = target.role.name
+                prefs[Keys.AVATAR_INDEX] = target.avatarIndex
+                prefs[Keys.TOTAL_XP] = target.totalXp
+                prefs[Keys.TOTAL_STARS] = target.totalStars
+                prefs[Keys.STREAK_DAYS] = target.streakDays
+                prefs[Keys.LEARNING_MINUTES] = target.learningMinutesToday
+                prefs[Keys.SAVED_ACCOUNTS_JSON] = encodeAccounts(accounts)
+            }
+        }
+        return restored
+    }
+
+    suspend fun findAccountByUsername(username: String): SavedAccount? {
+        val targetId = normalizeId(username)
+        val prefs = context.panjomestanDataStore.data.first()
+        return decodeAccounts(prefs[Keys.SAVED_ACCOUNTS_JSON]).firstOrNull {
+            it.id == targetId || normalizeId(it.displayName) == targetId
+        }
+    }
+
+    suspend fun deleteSavedAccount(accountId: String) {
+        context.panjomestanDataStore.edit { prefs ->
+            val accounts = decodeAccounts(prefs[Keys.SAVED_ACCOUNTS_JSON])
+                .filterNot { it.id == accountId }
+            prefs[Keys.SAVED_ACCOUNTS_JSON] = encodeAccounts(accounts)
+            if (prefs[Keys.ACTIVE_ACCOUNT_ID] == accountId) {
+                prefs[Keys.IS_LOGGED_IN] = false
+                prefs.remove(Keys.ACTIVE_ACCOUNT_ID)
+            }
+        }
+    }
+
+    suspend fun saveActiveSnapshot(completedLessonIds: Set<String>) {
+        context.panjomestanDataStore.edit { prefs ->
+            val accounts = decodeAccounts(prefs[Keys.SAVED_ACCOUNTS_JSON]).toMutableList()
+            val activeId = prefs[Keys.ACTIVE_ACCOUNT_ID] ?: run {
+                val fallbackName = prefs[Keys.DISPLAY_NAME] ?: return@edit
+                normalizeId(fallbackName)
+            }
+            val displayName = prefs[Keys.DISPLAY_NAME] ?: "قهرمان پنجمستان"
+            val grade = prefs[Keys.GRADE] ?: "پایه پنجم"
+            val role = prefs[Keys.ROLE]?.let { runCatching { UserRole.valueOf(it) }.getOrNull() }
+                ?: UserRole.STUDENT
+            val avatarIndex = prefs[Keys.AVATAR_INDEX] ?: 0
+            val totalXp = prefs[Keys.TOTAL_XP] ?: 0
+            val totalStars = prefs[Keys.TOTAL_STARS] ?: 0
+            val streakDays = prefs[Keys.STREAK_DAYS] ?: 1
+            val learningMinutes = prefs[Keys.LEARNING_MINUTES] ?: 0
+
+            val idx = accounts.indexOfFirst { it.id == activeId }
+            if (idx >= 0) {
+                accounts[idx] = accounts[idx].copy(
+                    displayName = displayName,
+                    grade = grade,
+                    role = role,
+                    avatarIndex = avatarIndex,
+                    totalXp = totalXp,
+                    totalStars = totalStars,
+                    streakDays = streakDays,
+                    learningMinutesToday = learningMinutes,
+                    completedLessonIds = completedLessonIds,
+                    lastActiveMillis = System.currentTimeMillis()
+                )
+            } else {
+                accounts.add(
+                    SavedAccount(
+                        id = activeId,
+                        username = displayName,
+                        displayName = displayName,
+                        grade = grade,
+                        role = role,
+                        avatarIndex = avatarIndex,
+                        totalXp = totalXp,
+                        totalStars = totalStars,
+                        streakDays = streakDays,
+                        learningMinutesToday = learningMinutes,
+                        completedLessonIds = completedLessonIds,
+                        lastActiveMillis = System.currentTimeMillis()
+                    )
+                )
+            }
+            prefs[Keys.ACTIVE_ACCOUNT_ID] = activeId
+            prefs[Keys.SAVED_ACCOUNTS_JSON] = encodeAccounts(accounts)
         }
     }
 
@@ -83,10 +314,10 @@ class UserPreferences(private val context: Context) {
 
     suspend fun awardProgress(xp: Int, stars: Int, addedMinutes: Int = 0) {
         context.panjomestanDataStore.edit {
-            it[Keys.TOTAL_XP] = (it[Keys.TOTAL_XP] ?: 180) + xp
-            it[Keys.TOTAL_STARS] = (it[Keys.TOTAL_STARS] ?: 48) + stars
+            it[Keys.TOTAL_XP] = (it[Keys.TOTAL_XP] ?: 0) + xp
+            it[Keys.TOTAL_STARS] = (it[Keys.TOTAL_STARS] ?: 0) + stars
             if (addedMinutes > 0) {
-                it[Keys.LEARNING_MINUTES] = (it[Keys.LEARNING_MINUTES] ?: 25) + addedMinutes
+                it[Keys.LEARNING_MINUTES] = (it[Keys.LEARNING_MINUTES] ?: 0) + addedMinutes
             }
         }
     }
@@ -109,9 +340,84 @@ class UserPreferences(private val context: Context) {
         }
     }
 
-    suspend fun logout() {
+    suspend fun logout(completedLessonIds: Set<String>) {
+        saveActiveSnapshot(completedLessonIds)
         context.panjomestanDataStore.edit {
+            it[Keys.ONBOARDING_COMPLETED] = true
             it[Keys.IS_LOGGED_IN] = false
+        }
+    }
+
+    companion object {
+        fun normalizeId(raw: String): String =
+            raw.trim().lowercase().replace(Regex("\\s+"), "_")
+
+        fun hashPassword(raw: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val bytes = digest.digest("panjomestan_v1:$raw".toByteArray(Charsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
+
+        private fun encodeAccounts(accounts: List<SavedAccount>): String {
+            val arr = JSONArray()
+            accounts.forEach { acc ->
+                val obj = JSONObject().apply {
+                    put("id", acc.id)
+                    put("username", acc.username)
+                    put("displayName", acc.displayName)
+                    put("grade", acc.grade)
+                    put("role", acc.role.name)
+                    put("avatarIndex", acc.avatarIndex)
+                    put("passwordHash", acc.passwordHash)
+                    put("totalXp", acc.totalXp)
+                    put("totalStars", acc.totalStars)
+                    put("streakDays", acc.streakDays)
+                    put("learningMinutesToday", acc.learningMinutesToday)
+                    put("lastActiveMillis", acc.lastActiveMillis)
+                    put("completedLessonIds", JSONArray(acc.completedLessonIds.toList()))
+                }
+                arr.put(obj)
+            }
+            return arr.toString()
+        }
+
+        private fun decodeAccounts(json: String?): List<SavedAccount> {
+            if (json.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val arr = JSONArray(json)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        val lessonsArr = obj.optJSONArray("completedLessonIds")
+                        val lessonsSet = buildSet {
+                            if (lessonsArr != null) {
+                                for (j in 0 until lessonsArr.length()) {
+                                    add(lessonsArr.getString(j))
+                                }
+                            }
+                        }
+                        val role = runCatching { UserRole.valueOf(obj.optString("role", UserRole.STUDENT.name)) }
+                            .getOrDefault(UserRole.STUDENT)
+                        add(
+                            SavedAccount(
+                                id = obj.getString("id"),
+                                username = obj.optString("username", obj.optString("displayName")),
+                                displayName = obj.optString("displayName", "قهرمان"),
+                                grade = obj.optString("grade", "پایه پنجم"),
+                                role = role,
+                                avatarIndex = obj.optInt("avatarIndex", 0),
+                                passwordHash = obj.optString("passwordHash", ""),
+                                totalXp = obj.optInt("totalXp", 0),
+                                totalStars = obj.optInt("totalStars", 0),
+                                streakDays = obj.optInt("streakDays", 1),
+                                learningMinutesToday = obj.optInt("learningMinutesToday", 0),
+                                completedLessonIds = lessonsSet,
+                                lastActiveMillis = obj.optLong("lastActiveMillis", 0L)
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
         }
     }
 }

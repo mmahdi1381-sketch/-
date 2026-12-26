@@ -19,9 +19,12 @@ class BackgroundMusicManager(context: Context) {
 
     private var isEnabled: Boolean = true
     private var isInForeground: Boolean = false
+    private var isDucked: Boolean = false
     private var currentVolume: Float = 0f
 
-    private val targetVolume: Float = 0.28f
+    private val normalVolume: Float = 0.42f
+    private val duckedVolume: Float = 0.10f
+    private val targetVolume: Float get() = if (isDucked) duckedVolume else normalVolume
     private var fadeRunnable: Runnable? = null
 
     private fun ensurePlayer(): MediaPlayer? {
@@ -55,6 +58,14 @@ class BackgroundMusicManager(context: Context) {
         }
         isEnabled = enabled
         syncPlayback()
+    }
+
+    fun setDucked(ducked: Boolean) {
+        if (isDucked == ducked) return
+        isDucked = ducked
+        if (isEnabled && isInForeground) {
+            fadeTo(targetVolume, pauseOnEnd = false)
+        }
     }
 
     fun onForeground() {

@@ -27,6 +27,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,11 +53,21 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun SplashScreen(
+    isReady: Boolean = true,
     onFinished: () -> Unit
 ) {
+    val latestOnFinished by rememberUpdatedState(onFinished)
+    var minDelayDone by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
-        delay(2100)
-        onFinished()
+        delay(1800)
+        minDelayDone = true
+    }
+
+    LaunchedEffect(minDelayDone, isReady) {
+        if (minDelayDone && isReady) {
+            latestOnFinished()
+        }
     }
 
     val infinite = rememberInfiniteTransition(label = "yoozi_splash")

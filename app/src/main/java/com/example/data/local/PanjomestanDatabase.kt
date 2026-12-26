@@ -68,8 +68,17 @@ interface PanjomestanDao {
     @Query("SELECT * FROM lesson_progress ORDER BY completedAt DESC")
     fun observeCompletedLessons(): Flow<List<LessonProgressEntity>>
 
+    @Query("SELECT * FROM lesson_progress")
+    suspend fun getCompletedLessonsSnapshot(): List<LessonProgressEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun markLessonCompleted(entity: LessonProgressEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCompletedLessons(entities: List<LessonProgressEntity>)
+
+    @Query("DELETE FROM lesson_progress")
+    suspend fun clearCompletedLessons()
 
     @Query("SELECT * FROM quiz_attempts ORDER BY createdAt DESC LIMIT 30")
     fun observeQuizAttempts(): Flow<List<QuizAttemptEntity>>

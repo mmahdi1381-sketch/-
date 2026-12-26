@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -435,95 +436,107 @@ fun CelebrationDialog(
         ),
         label = "celebration_scale"
     )
+    val confettiKey = remember(state) { state.hashCode().let { if (it == 0) 1 else kotlin.math.abs(it) } }
     Dialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .scale(scale),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(containerColor = PureWhite),
-            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .scale(scale),
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(116.dp)
-                        .clip(CircleShape)
-                        .background(GoldenSoft),
-                    contentAlignment = Alignment.Center
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    AsyncAssetImage(
-                        resId = R.drawable.img_yoozi_mascot,
-                        contentDescription = "یوزی در حال تشویق",
+                    Box(
                         modifier = Modifier
-                            .size(108.dp)
-                            .clip(CircleShape),
-                        contentScale = ContentScale.Crop
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AdventureOrange)
+                            .size(116.dp)
+                            .clip(CircleShape)
+                            .background(GoldenSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AsyncAssetImage(
+                            resId = R.drawable.img_yoozi_mascot,
+                            contentDescription = "یوزی در حال تشویق",
+                            modifier = Modifier
+                                .size(108.dp)
+                                .clip(CircleShape),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AdventureOrange)
+                        Text(
+                            text = state.titleFa,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = DeepBlue,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = state.titleFa,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = DeepBlue,
-                        fontWeight = FontWeight.Bold,
+                        text = state.messageFa.toPersianDigits(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
                         textAlign = TextAlign.Center
                     )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = state.messageFa.toPersianDigits(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center
-                )
-                if (state.starsEarned > 0 || state.xpEarned > 0) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (state.starsEarned > 0) {
-                            StatBadgePill(
-                                icon = Icons.Rounded.Star,
-                                label = "+${state.starsEarned} ستاره",
-                                tint = GoldenDeep,
-                                backgroundColor = GoldenSoft
-                            )
-                        }
-                        if (state.xpEarned > 0) {
-                            StatBadgePill(
-                                icon = Icons.Rounded.Bolt,
-                                label = "+${state.xpEarned} تجربه",
-                                tint = Turquoise,
-                                backgroundColor = TurquoiseSoft
-                            )
+                    if (state.starsEarned > 0 || state.xpEarned > 0) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (state.starsEarned > 0) {
+                                StatBadgePill(
+                                    icon = Icons.Rounded.Star,
+                                    label = "+${state.starsEarned} ستاره",
+                                    tint = GoldenDeep,
+                                    backgroundColor = GoldenSoft
+                                )
+                            }
+                            if (state.xpEarned > 0) {
+                                StatBadgePill(
+                                    icon = Icons.Rounded.Bolt,
+                                    label = "+${state.xpEarned} تجربه",
+                                    tint = Turquoise,
+                                    backgroundColor = TurquoiseSoft
+                                )
+                            }
                         }
                     }
-                }
-                Spacer(modifier = Modifier.height(20.dp))
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("celebration_continue_button"),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = DeepBlue),
-                    contentPadding = PaddingValues(horizontal = 20.dp)
-                ) {
-                    Text(
-                        text = "ادامه ماجراجویی!",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = PureWhite
-                    )
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("celebration_continue_button"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DeepBlue),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        Text(
+                            text = "ادامه ماجراجویی!",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = PureWhite
+                        )
+                    }
                 }
             }
+            ConfettiBurstOverlay(
+                triggerKey = confettiKey,
+                particleCount = 72,
+                durationMillis = 2400,
+                modifier = Modifier.matchParentSize()
+            )
         }
     }
 }

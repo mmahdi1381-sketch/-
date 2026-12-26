@@ -24,16 +24,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -57,15 +60,19 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.seed.SeedContent
+import com.example.domain.model.SavedAccount
 import com.example.domain.model.UserRole
-import com.example.ui.components.OfflineDemoNotice
 import com.example.ui.components.PanjomestanTopBar
+import com.example.ui.components.StatBadgePill
 import com.example.ui.components.YooziAvatar
 import com.example.ui.components.avatarBackground
+import com.example.ui.components.toPersianDigits
 import com.example.ui.theme.AdventureOrange
 import com.example.ui.theme.BorderSoft
 import com.example.ui.theme.DeepBlue
 import com.example.ui.theme.ErrorCoral
+import com.example.ui.theme.GoldenDeep
+import com.example.ui.theme.GoldenSoft
 import com.example.ui.theme.GoldenYellow
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.TextSecondary
@@ -79,7 +86,19 @@ private enum class AuthStep {
 
 @Composable
 fun AuthScreen(
-    onAuthenticated: (name: String, grade: String, role: UserRole, avatarIndex: Int) -> Unit
+    savedAccounts: List<SavedAccount> = emptyList(),
+    onQuickLogin: (SavedAccount) -> Unit = {},
+    onDeleteAccount: (String) -> Unit = {},
+    onAuthenticated: (
+        username: String,
+        password: String,
+        name: String,
+        grade: String,
+        role: UserRole,
+        avatarIndex: Int,
+        isNewRegistration: Boolean,
+        onError: (String) -> Unit
+    ) -> Unit
 ) {
     var step by remember { mutableStateOf(AuthStep.LOGIN) }
     var selectedRole by remember { mutableStateOf(UserRole.STUDENT) }
@@ -119,7 +138,7 @@ fun AuthScreen(
             if (step != AuthStep.LOGIN) {
                 PanjomestanTopBar(
                     title = when (step) {
-                        AuthStep.REGISTER -> "ساخت حساب کاربری"
+                        AuthStep.REGISTER -> "ساخت حساب کاربری جدید"
                         AuthStep.FORGOT_PASSWORD -> "بازیابی رمز عبور"
                         AuthStep.OTP_VERIFY -> "تأیید کد یک‌بارمصرف"
                         AuthStep.PROFILE_SETUP -> "تکمیل پروفایل قهرمان"
@@ -138,7 +157,7 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = when (step) {
-                    AuthStep.LOGIN -> "ورود به پنجمستان"
+                    AuthStep.LOGIN -> if (savedAccounts.isNotEmpty()) "خوش برگشتی به پنجمستان!" else "ورود به پنجمستان"
                     AuthStep.REGISTER -> "نقش خود را انتخاب کن"
                     AuthStep.FORGOT_PASSWORD -> "نگران نباش، یوزی کمکت می‌کند!"
                     AuthStep.OTP_VERIFY -> "کد آزمایشی ۱۲۳۴ را وارد کن"
@@ -151,14 +170,47 @@ fun AuthScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "بدون نیاز به جمع‌آوری اطلاعات شخصی غیرضروری کودکان",
+                text = if (savedAccounts.isNotEmpty() && step == AuthStep.LOGIN) {
+                    "اطلاعات و امتیازهای هر کاربر ذخیره شده؛ با یک لمس وارد شو!"
+                } else {
+                    "اطلاعاتت امن روی همین دستگاه ذخیره می‌شود و دیگر نیاز به ثبت‌نام دوباره نیست."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            OfflineDemoNotice()
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Saved Accounts Quick Re-Entry Section (no re-registration ever needed!)
+            if (step == AuthStep.LOGIN && savedAccounts.isNotEmpty()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = PureWhite),
+                    border = BorderStroke(1.5.dp, Turquoise.copy(alpha = 0.45f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "حساب‌های ذخیره‌شده روی این دستگاه",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = DeepBlue,
+                            fontWeight = FontWeight.Bold
+                        )
+                        savedAccounts.forEach { account ->
+                            SavedAccountCard(
+                                account = account,
+                                onClick = { onQuickLogin(account) },
+                                onDelete = { onDeleteAccount(account.id) }
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -173,6 +225,14 @@ fun AuthScreen(
                 ) {
                     when (step) {
                         AuthStep.LOGIN -> {
+                            if (savedAccounts.isNotEmpty()) {
+                                Text(
+                                    text = "یا با نام کاربری وارد شو / حساب جدید بساز:",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = DeepBlue,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             RolePickerRow(
                                 selectedRole = selectedRole,
                                 onSelect = { selectedRole = it }
@@ -191,7 +251,7 @@ fun AuthScreen(
                             OutlinedTextField(
                                 value = password,
                                 onValueChange = { password = it; errorMessage = null },
-                                label = { Text("رمز عبور") },
+                                label = { Text("رمز عبور (در صورت تعیین رمز)") },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier
@@ -217,13 +277,21 @@ fun AuthScreen(
                             Button(
                                 onClick = {
                                     val resolvedName = phoneOrUser.trim().ifBlank {
-                                        when (selectedRole) {
+                                        savedAccounts.firstOrNull()?.displayName ?: when (selectedRole) {
                                             UserRole.STUDENT -> "آرش"
                                             UserRole.PARENT -> "والد گرامی"
                                             UserRole.TEACHER -> "معلم گرامی"
                                         }
                                     }
-                                    onAuthenticated(resolvedName, selectedGrade, selectedRole, avatarIndex)
+                                    onAuthenticated(
+                                        resolvedName,
+                                        password,
+                                        resolvedName,
+                                        selectedGrade,
+                                        selectedRole,
+                                        avatarIndex,
+                                        false
+                                    ) { err -> errorMessage = err }
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -243,7 +311,7 @@ fun AuthScreen(
                                 shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = TurquoiseSoft)
                             ) {
-                                Text("ثبت‌نام جدید", style = MaterialTheme.typography.labelLarge, color = DeepBlue)
+                                Text("ثبت‌نام حساب جدید", style = MaterialTheme.typography.labelLarge, color = DeepBlue)
                             }
                         }
 
@@ -257,6 +325,16 @@ fun AuthScreen(
                                 onValueChange = { phoneOrUser = it; errorMessage = null },
                                 label = { Text("نام کاربری دلخواه (مستعار برای کودک)") },
                                 singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = fieldColors()
+                            )
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = { password = it; errorMessage = null },
+                                label = { Text("رمز عبور دلخواه (اختیاری)") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
                                 colors = fieldColors()
@@ -445,12 +523,17 @@ fun AuthScreen(
                             }
                             Button(
                                 onClick = {
+                                    val finalName = displayName.trim().ifBlank { "قهرمان پنجمستان" }
+                                    val finalUser = phoneOrUser.trim().ifBlank { finalName }
                                     onAuthenticated(
-                                        displayName.trim().ifBlank { "قهرمان پنجمستان" },
+                                        finalUser,
+                                        password,
+                                        finalName,
                                         selectedGrade,
                                         selectedRole,
-                                        avatarIndex
-                                    )
+                                        avatarIndex,
+                                        true
+                                    ) { err -> errorMessage = err }
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -459,7 +542,7 @@ fun AuthScreen(
                                 shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = AdventureOrange)
                             ) {
-                                Text("شروع یادگیری در پنجمستان!", color = PureWhite, style = MaterialTheme.typography.labelLarge)
+                                Text("شروع یادگیری و ذخیره حساب!", color = PureWhite, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -473,12 +556,70 @@ fun AuthScreen(
             ) {
                 Icon(Icons.Rounded.Lock, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
                 Text(
-                    text = "محیط امن و کودک‌دوست • بدون چت عمومی",
+                    text = "محیط امن و کودک‌دوست • ذخیره‌سازی محلی حساب‌ها",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
             }
             Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SavedAccountCard(
+    account: SavedAccount,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("saved_account_${account.id}"),
+        shape = RoundedCornerShape(18.dp),
+        color = TurquoiseSoft.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, Turquoise.copy(alpha = 0.4f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            YooziAvatar(avatarIndex = account.avatarIndex, sizeDp = 46)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = account.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = DeepBlue,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${account.role.titleFa} • ${account.grade} • ${account.completedLessonIds.size.toPersianDigits()} درس",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+            StatBadgePill(
+                icon = Icons.Rounded.Star,
+                label = account.totalStars.toString(),
+                tint = GoldenDeep,
+                backgroundColor = GoldenSoft
+            )
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.testTag("delete_account_${account.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "حذف حساب ذخیره‌شده",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }

@@ -70,16 +70,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.audio.LocalYooziVoice
+import com.example.audio.YooziSfx
 import com.example.data.seed.SeedContent
 import com.example.domain.model.GameMode
 import com.example.domain.model.QuizQuestion
 import com.example.domain.model.SubjectId
 import com.example.ui.components.AsyncAssetImage
+import com.example.ui.components.ConfettiBurstOverlay
+import com.example.ui.components.FloatingScoreBurst
 import com.example.ui.components.MathExpressionCard
 import com.example.ui.components.PanjomestanTopBar
 import com.example.ui.components.SmartOptionLabel
 import com.example.ui.components.StatBadgePill
 import com.example.ui.components.TextbookImageCard
+import com.example.ui.components.YooziFeedbackBank
+import com.example.ui.components.YooziFeedbackCard
 import com.example.ui.components.toPersianDigits
 import com.example.ui.theme.AdventureOrange
 import com.example.ui.theme.AdventureOrangeSoft
@@ -108,7 +114,7 @@ fun GamesScreen(
     initialQuizSubjectId: SubjectId?,
     initialQuizChapterTag: String? = null,
     onClearInitialQuiz: () -> Unit,
-    onQuizCompleted: (modeTitle: String, subjectId: SubjectId, score: Int, total: Int, xp: Int, stars: Int) -> Unit,
+    onQuizCompleted: (modeTitle: String, subjectId: SubjectId, score: Int, total: Int, xp: Int, stars: Int, bestStreak: Int, bonusXp: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var activeMode by remember(initialQuizSubjectId, initialQuizChapterTag) {
@@ -137,10 +143,10 @@ fun GamesScreen(
                     mode = mode,
                     questions = questions,
                     onBack = { activeMode = null },
-                    onFinish = { score, total ->
-                        val earnedStars = (mode.starReward * score / total.coerceAtLeast(1)).coerceAtLeast(6)
-                        val earnedXp = (mode.xpReward * score / total.coerceAtLeast(1)).coerceAtLeast(20)
-                        onQuizCompleted(mode.titleFa, SubjectId.MATH, score, total, earnedXp, earnedStars)
+                    onFinish = { score, total, bestStreak, bonusXp, bonusStars ->
+                        val earnedStars = (mode.starReward * score / total.coerceAtLeast(1)).coerceAtLeast(6) + bonusStars
+                        val earnedXp = (mode.xpReward * score / total.coerceAtLeast(1)).coerceAtLeast(20) + bonusXp
+                        onQuizCompleted(mode.titleFa, SubjectId.MATH, score, total, earnedXp, earnedStars, bestStreak, bonusXp)
                         activeMode = null
                     }
                 )
@@ -179,10 +185,10 @@ fun GamesScreen(
                         activeMode = null
                         onClearInitialQuiz()
                     },
-                    onFinish = { score, total ->
-                        val earnedStars = (mode.starReward * score / total.coerceAtLeast(1)).coerceAtLeast(5)
-                        val earnedXp = (mode.xpReward * score / total.coerceAtLeast(1)).coerceAtLeast(15)
-                        onQuizCompleted(mode.titleFa, initialQuizSubjectId ?: SubjectId.MATH, score, total, earnedXp, earnedStars)
+                    onFinish = { score, total, bestStreak, bonusXp, bonusStars ->
+                        val earnedStars = (mode.starReward * score / total.coerceAtLeast(1)).coerceAtLeast(5) + bonusStars
+                        val earnedXp = (mode.xpReward * score / total.coerceAtLeast(1)).coerceAtLeast(15) + bonusXp
+                        onQuizCompleted(mode.titleFa, initialQuizSubjectId ?: SubjectId.MATH, score, total, earnedXp, earnedStars, bestStreak, bonusXp)
                         activeMode = null
                         onClearInitialQuiz()
                     }
@@ -195,10 +201,10 @@ fun GamesScreen(
                     mode = mode,
                     questions = questions,
                     onBack = { activeMode = null },
-                    onFinish = { score, total ->
-                        val earnedStars = (mode.starReward * score / total.coerceAtLeast(1)).coerceAtLeast(5)
-                        val earnedXp = (mode.xpReward * score / total.coerceAtLeast(1)).coerceAtLeast(15)
-                        onQuizCompleted(mode.titleFa, SubjectId.SCIENCE, score, total, earnedXp, earnedStars)
+                    onFinish = { score, total, bestStreak, bonusXp, bonusStars ->
+                        val earnedStars = (mode.starReward * score / total.coerceAtLeast(1)).coerceAtLeast(5) + bonusStars
+                        val earnedXp = (mode.xpReward * score / total.coerceAtLeast(1)).coerceAtLeast(15) + bonusXp
+                        onQuizCompleted(mode.titleFa, SubjectId.SCIENCE, score, total, earnedXp, earnedStars, bestStreak, bonusXp)
                         activeMode = null
                     }
                 )
@@ -207,9 +213,10 @@ fun GamesScreen(
             GameMode.MEMORY_GAME -> {
                 MemoryGameView(
                     onBack = { activeMode = null },
-                    onFinish = { moves ->
-                        val stars = if (moves <= 10) 20 else 12
-                        onQuizCompleted("بازی حافظه", SubjectId.ART, 4, 4, 45, stars)
+                    onFinish = { moves, bestStreak ->
+                        val stars = (if (moves <= 10) 20 else 12) + if (bestStreak >= 2) 3 else 0
+                        val bonusXp = if (bestStreak >= 2) bestStreak * 5 else 0
+                        onQuizCompleted("بازی حافظه", SubjectId.ART, 4, 4, 45 + bonusXp, stars, bestStreak, bonusXp)
                         activeMode = null
                     }
                 )
@@ -218,9 +225,9 @@ fun GamesScreen(
             GameMode.WORD_BUILDER -> {
                 WordBuilderGameView(
                     onBack = { activeMode = null },
-                    onFinish = { solved, total ->
-                        val stars = (mode.starReward * solved / total.coerceAtLeast(1)).coerceAtLeast(6)
-                        onQuizCompleted(mode.titleFa, SubjectId.PERSIAN, solved, total, 45, stars)
+                    onFinish = { solved, total, bestStreak, bonusXp, bonusStars ->
+                        val stars = (mode.starReward * solved / total.coerceAtLeast(1)).coerceAtLeast(6) + bonusStars
+                        onQuizCompleted(mode.titleFa, SubjectId.PERSIAN, solved, total, 45 + bonusXp, stars, bestStreak, bonusXp)
                         activeMode = null
                     }
                 )
@@ -386,195 +393,275 @@ private fun QuizGameView(
     mode: GameMode,
     questions: List<QuizQuestion>,
     onBack: () -> Unit,
-    onFinish: (score: Int, total: Int) -> Unit
+    onFinish: (score: Int, total: Int, bestStreak: Int, bonusXp: Int, bonusStars: Int) -> Unit
 ) {
     var currentIndex by remember(questions) { mutableIntStateOf(0) }
+    val voice = LocalYooziVoice.current
     var selectedOption by remember(questions) { mutableIntStateOf(-1) }
     var score by remember(questions) { mutableIntStateOf(0) }
+    var streak by remember(questions) { mutableIntStateOf(0) }
+    var bestStreak by remember(questions) { mutableIntStateOf(0) }
+    var totalBonusXp by remember(questions) { mutableIntStateOf(0) }
+    var totalBonusStars by remember(questions) { mutableIntStateOf(0) }
+    var confettiTrigger by remember(questions) { mutableIntStateOf(0) }
+    var burstTrigger by remember(questions) { mutableIntStateOf(0) }
+    var lastBurstLabel by remember(questions) { mutableStateOf("") }
+    var lastBurstIsCombo by remember(questions) { mutableStateOf(false) }
+
     val question = questions[currentIndex.coerceIn(0, questions.lastIndex)]
     val answered = selectedOption != -1
     val isCorrect = selectedOption == question.correctIndex
+    val feedback = remember(question.id, answered, isCorrect, streak) {
+        if (!answered) null
+        else if (isCorrect) {
+            YooziFeedbackBank.positiveFeedback(
+                subjectId = question.subjectId,
+                streak = streak,
+                seed = question.id.hashCode() + currentIndex
+            )
+        } else {
+            YooziFeedbackBank.correctiveFeedback(
+                subjectId = question.subjectId,
+                seed = question.id.hashCode() + currentIndex
+            )
+        }
+    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .widthIn(max = 600.dp)
-    ) {
-        PanjomestanTopBar(
-            title = mode.titleFa,
-            onBackClick = onBack,
-            trailing = {
-                StatBadgePill(
-                    icon = Icons.Rounded.Star,
-                    label = "${currentIndex + 1}/${questions.size}",
-                    tint = GoldenDeep,
-                    backgroundColor = GoldenSoft
-                )
-            }
-        )
+    Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .widthIn(max = 600.dp)
+                .align(Alignment.TopCenter)
         ) {
-            LinearProgressIndicator(
-                progress = { (currentIndex + 1).toFloat() / questions.size.toFloat() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(50)),
-                color = Turquoise,
-                trackColor = TurquoiseSoft
-            )
-
-            // Yoozi question card with optional proper LTR math expression
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
-                border = BorderStroke(1.dp, BorderSoft)
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        AsyncAssetImage(
-                            resId = R.drawable.img_yoozi_icon,
-                            contentDescription = "یوزی",
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                        )
-                        Text(
-                            text = if (!answered) "یوزی می‌پرسه:" else if (isCorrect) "آفرین! عالی بود! 🎉" else "اشکالی نداره، یاد گرفتی!",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (!answered) DeepBlue else if (isCorrect) SuccessGreen else AdventureOrange,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Text(
-                        text = question.promptFa,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = DeepBlue,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (question.formulaImageRes != null) {
-                        TextbookImageCard(
-                            resId = question.formulaImageRes,
-                            captionFa = question.formulaImageCaptionFa
-                        )
-                    }
-                    if (!question.mathFormula.isNullOrBlank()) {
-                        MathExpressionCard(
-                            expression = question.mathFormula,
-                            fontSize = 21.sp
-                        )
-                    }
-                }
-            }
-
-            // Options with smart math fraction rendering
-            question.options.forEachIndexed { idx, opt ->
-                val bg by animateColorAsState(
-                    when {
-                        !answered -> PureWhite
-                        idx == question.correctIndex -> SuccessGreenSoft
-                        idx == selectedOption -> ErrorCoralSoft
-                        else -> PureWhite.copy(alpha = 0.7f)
-                    },
-                    label = "opt_bg"
-                )
-                val border = when {
-                    !answered -> BorderSoft
-                    idx == question.correctIndex -> SuccessGreen
-                    idx == selectedOption -> ErrorCoral
-                    else -> BorderSoft
-                }
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable(enabled = !answered) {
-                            selectedOption = idx
-                            if (idx == question.correctIndex) score++
-                        }
-                        .testTag("quiz_option_$idx"),
-                    color = bg,
-                    border = BorderStroke(1.5.dp, border),
-                    shadowElevation = 1.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            SmartOptionLabel(
-                                text = opt,
-                                color = DeepBlue,
-                                isBold = answered && idx == question.correctIndex
+            PanjomestanTopBar(
+                title = mode.titleFa,
+                onBackClick = onBack,
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (streak >= 2) {
+                            StatBadgePill(
+                                icon = Icons.Rounded.LocalFireDepartment,
+                                label = "×${streak.toPersianDigits()}",
+                                tint = AdventureOrange,
+                                backgroundColor = AdventureOrangeSoft
                             )
                         }
-                        if (answered && idx == question.correctIndex) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = "پاسخ صحیح", tint = SuccessGreen)
-                        }
+                        StatBadgePill(
+                            icon = Icons.Rounded.Star,
+                            label = "${(currentIndex + 1).toPersianDigits()}/${questions.size.toPersianDigits()}",
+                            tint = GoldenDeep,
+                            backgroundColor = GoldenSoft
+                        )
                     }
                 }
-            }
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                LinearProgressIndicator(
+                    progress = { (currentIndex + 1).toFloat() / questions.size.toFloat() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = Turquoise,
+                    trackColor = TurquoiseSoft
+                )
 
-            if (answered) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isCorrect) SuccessGreenSoft else GoldenSoft,
-                    border = BorderStroke(1.dp, if (isCorrect) SuccessGreen else GoldenYellow)
+                // Yoozi question card with optional proper LTR math expression
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = PureWhite),
+                    border = BorderStroke(1.dp, BorderSoft)
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AsyncAssetImage(
+                                resId = R.drawable.img_yoozi_icon,
+                                contentDescription = "یوزی",
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                            )
+                            Text(
+                                text = if (!answered) "یوزی می‌پرسه:" else feedback?.headlineFa.orEmpty(),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (!answered) DeepBlue else if (isCorrect) SuccessGreen else AdventureOrange,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         Text(
-                            text = question.explanationFa,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = DeepBlue
+                            text = question.promptFa,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = DeepBlue,
+                            fontWeight = FontWeight.Bold
                         )
-                        if (!question.explanationFormula.isNullOrBlank()) {
+                        if (question.formulaImageRes != null) {
+                            TextbookImageCard(
+                                resId = question.formulaImageRes,
+                                captionFa = question.formulaImageCaptionFa
+                            )
+                        }
+                        if (!question.mathFormula.isNullOrBlank()) {
                             MathExpressionCard(
-                                expression = question.explanationFormula,
-                                backgroundColor = PureWhite,
-                                borderColor = if (isCorrect) SuccessGreen.copy(alpha = 0.4f) else GoldenDeep.copy(alpha = 0.4f)
+                                expression = question.mathFormula,
+                                fontSize = 21.sp
                             )
                         }
                     }
                 }
 
-                Button(
-                    onClick = {
-                        if (currentIndex < questions.lastIndex) {
-                            currentIndex++
-                            selectedOption = -1
-                        } else {
-                            onFinish(score, questions.size)
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("quiz_next_button"),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = DeepBlue)
-                ) {
-                    Text(
-                        text = if (currentIndex < questions.lastIndex) "سؤال بعدی" else "مشاهده نتیجه و دریافت جایزه",
-                        color = PureWhite,
-                        style = MaterialTheme.typography.labelLarge
+                // Options with smart math fraction rendering
+                question.options.forEachIndexed { idx, opt ->
+                    val bg by animateColorAsState(
+                        when {
+                            !answered -> PureWhite
+                            idx == question.correctIndex -> SuccessGreenSoft
+                            idx == selectedOption -> ErrorCoralSoft
+                            else -> PureWhite.copy(alpha = 0.7f)
+                        },
+                        label = "opt_bg"
                     )
+                    val border = when {
+                        !answered -> BorderSoft
+                        idx == question.correctIndex -> SuccessGreen
+                        idx == selectedOption -> ErrorCoral
+                        else -> BorderSoft
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(enabled = !answered) {
+                                selectedOption = idx
+                                if (idx == question.correctIndex) {
+                                    score++
+                                    streak++
+                                    if (streak > bestStreak) bestStreak = streak
+                                    val bXp = YooziFeedbackBank.streakBonusXp(streak)
+                                    val bStars = YooziFeedbackBank.streakBonusStars(streak)
+                                    totalBonusXp += bXp
+                                    totalBonusStars += bStars
+                                    confettiTrigger++
+                                    burstTrigger++
+                                    lastBurstIsCombo = streak >= 2
+                                    lastBurstLabel = when {
+                                        streak >= 2 && bStars > 0 -> "کمبو ×${streak.toPersianDigits()} • +${bXp.toPersianDigits()} XP • +${bStars.toPersianDigits()} ستاره"
+                                        streak >= 2 -> "کمبو ×${streak.toPersianDigits()} • +${bXp.toPersianDigits()} XP!"
+                                        else -> "درست! +۱ امتیاز!"
+                                    }
+                                    val fb = YooziFeedbackBank.positiveFeedback(
+                                        subjectId = question.subjectId,
+                                        streak = streak,
+                                        seed = question.id.hashCode() + currentIndex
+                                    )
+                                    voice?.speakPositiveFeedback(
+                                        headline = fb.headlineFa,
+                                        subtitle = fb.subtitleFa,
+                                        bonusText = if (streak >= 2 && bXp > 0) "${bXp.toPersianDigits()} امتیاز جایزه‌ی کمبو گرفتی!" else null
+                                    )
+                                } else {
+                                    streak = 0
+                                    val fb = YooziFeedbackBank.correctiveFeedback(
+                                        subjectId = question.subjectId,
+                                        seed = question.id.hashCode() + currentIndex
+                                    )
+                                    voice?.speakCorrectiveFeedback(
+                                        headline = fb.headlineFa,
+                                        correctAnswer = question.options.getOrNull(question.correctIndex),
+                                        tip = question.explanationFa
+                                    )
+                                }
+                            }
+                            .testTag("quiz_option_$idx"),
+                        color = bg,
+                        border = BorderStroke(1.5.dp, border),
+                        shadowElevation = 1.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                SmartOptionLabel(
+                                    text = opt,
+                                    color = DeepBlue,
+                                    isBold = answered && idx == question.correctIndex
+                                )
+                            }
+                            if (answered && idx == question.correctIndex) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = "پاسخ صحیح", tint = SuccessGreen)
+                            }
+                        }
+                    }
+                }
+
+                if (answered && feedback != null) {
+                    YooziFeedbackCard(
+                        visible = true,
+                        isCorrect = isCorrect,
+                        feedback = feedback,
+                        correctAnswerLabel = if (!isCorrect) question.options.getOrNull(question.correctIndex) else null,
+                        explanationFa = question.explanationFa,
+                        explanationFormula = question.explanationFormula,
+                        onReplayVoice = {
+                            if (isCorrect) {
+                                voice?.speakPositiveFeedback(feedback.headlineFa, feedback.subtitleFa)
+                            } else {
+                                voice?.speakCorrectiveFeedback(
+                                    headline = feedback.headlineFa,
+                                    correctAnswer = question.options.getOrNull(question.correctIndex),
+                                    tip = question.explanationFa
+                                )
+                            }
+                        }
+                    )
+
+                    Button(
+                        onClick = {
+                            if (currentIndex < questions.lastIndex) {
+                                currentIndex++
+                                selectedOption = -1
+                            } else {
+                                onFinish(score, questions.size, bestStreak, totalBonusXp, totalBonusStars)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("quiz_next_button"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DeepBlue)
+                    ) {
+                        Text(
+                            text = if (currentIndex < questions.lastIndex) "سؤال بعدی" else "مشاهده نتیجه و دریافت جایزه",
+                            color = PureWhite,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
         }
+        ConfettiBurstOverlay(triggerKey = confettiTrigger)
+        FloatingScoreBurst(
+            triggerKey = burstTrigger,
+            labelFa = lastBurstLabel,
+            isCombo = lastBurstIsCombo,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 104.dp)
+        )
     }
 }
 
@@ -587,9 +674,10 @@ private data class MemoryCardItem(
 @Composable
 private fun MemoryGameView(
     onBack: () -> Unit,
-    onFinish: (moves: Int) -> Unit
+    onFinish: (moves: Int, bestStreak: Int) -> Unit
 ) {
     val deckNames = remember { SeedContent.memoryDecks.keys.toList() }
+    val voice = LocalYooziVoice.current
     var selectedDeck by remember { mutableStateOf(deckNames.first()) }
     val cards = remember(selectedDeck) {
         val list = mutableListOf<MemoryCardItem>()
@@ -604,8 +692,16 @@ private fun MemoryGameView(
     var firstSelected by remember(selectedDeck) { mutableStateOf<MemoryCardItem?>(null) }
     var secondSelected by remember(selectedDeck) { mutableStateOf<MemoryCardItem?>(null) }
     var moves by remember(selectedDeck) { mutableIntStateOf(0) }
+    var streak by remember(selectedDeck) { mutableIntStateOf(0) }
+    var bestStreak by remember(selectedDeck) { mutableIntStateOf(0) }
+    var confettiTrigger by remember(selectedDeck) { mutableIntStateOf(0) }
+    var burstTrigger by remember(selectedDeck) { mutableIntStateOf(0) }
+    var feedbackMessage by remember(selectedDeck) { mutableStateOf("جفت‌های مرتبط را پیدا کن!") }
+    var lastWasMatch by remember(selectedDeck) { mutableStateOf<Boolean?>(null) }
 
     val allMatched = matchedPairIds.size == (SeedContent.memoryDecks[selectedDeck]?.size ?: 4)
+
+    Box(modifier = Modifier.fillMaxSize()) {
 
     Column(
         modifier = Modifier
@@ -646,12 +742,31 @@ private fun MemoryGameView(
                 }
             }
 
-            Text(
-                text = "جفت‌های مرتبط را پیدا کن!",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center
-            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = when (lastWasMatch) {
+                    true -> SuccessGreenSoft
+                    false -> GoldenSoft
+                    null -> PureWhite
+                },
+                border = BorderStroke(
+                    1.dp,
+                    when (lastWasMatch) {
+                        true -> SuccessGreen
+                        false -> AdventureOrange.copy(alpha = 0.6f)
+                        null -> BorderSoft
+                    }
+                )
+            ) {
+                Text(
+                    text = feedbackMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = DeepBlue,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                )
+            }
 
             cards.chunked(2).forEach { rowCards ->
                 Row(
@@ -674,8 +789,20 @@ private fun MemoryGameView(
                                         if (firstSelected!!.pairId == card.pairId) {
                                             matchedPairIds.add(card.pairId)
                                             firstSelected = null
+                                            streak++
+                                            if (streak > bestStreak) bestStreak = streak
+                                            confettiTrigger++
+                                            burstTrigger++
+                                            lastWasMatch = true
+                                            val fb = YooziFeedbackBank.positiveFeedback(SubjectId.ART, streak, moves)
+                                            feedbackMessage = fb.headlineFa
+                                            voice?.speakPositiveFeedback(fb.headlineFa, fb.subtitleFa)
                                         } else {
                                             secondSelected = card
+                                            streak = 0
+                                            lastWasMatch = false
+                                            feedbackMessage = "جای این دو کارت رو به خاطر بسپار و دوباره تلاش کن!"
+                                            voice?.speak("جای این دو کارت رو به خاطر بسپار و دوباره تلاش کن!", sfx = YooziSfx.WRONG)
                                         }
                                     } else {
                                         firstSelected = card
@@ -721,7 +848,7 @@ private fun MemoryGameView(
 
             if (allMatched) {
                 Button(
-                    onClick = { onFinish(moves) },
+                    onClick = { onFinish(moves, bestStreak) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
@@ -733,6 +860,16 @@ private fun MemoryGameView(
                 }
             }
         }
+        }
+        ConfettiBurstOverlay(triggerKey = confettiTrigger)
+        FloatingScoreBurst(
+            triggerKey = burstTrigger,
+            labelFa = if (streak >= 2) "کمبو ×${streak.toPersianDigits()}! جفت عالی!" else "جفت درست!",
+            isCombo = streak >= 2,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 104.dp)
+        )
     }
 }
 
@@ -740,30 +877,51 @@ private fun MemoryGameView(
 @Composable
 private fun WordBuilderGameView(
     onBack: () -> Unit,
-    onFinish: (solved: Int, total: Int) -> Unit
+    onFinish: (solved: Int, total: Int, bestStreak: Int, bonusXp: Int, bonusStars: Int) -> Unit
 ) {
     val puzzles = remember { SeedContent.wordPuzzles.shuffled().take(6) }
+    val voice = LocalYooziVoice.current
     var currentIndex by remember { mutableIntStateOf(0) }
     val puzzle = puzzles[currentIndex]
     val shuffledLetters = remember(puzzle.id) { puzzle.letters.shuffled() }
     val selectedIndices = remember(puzzle.id) { mutableStateListOf<Int>() }
     var checkedCorrect by remember(puzzle.id) { mutableStateOf<Boolean?>(null) }
     var solvedCount by remember { mutableIntStateOf(0) }
+    var streak by remember { mutableIntStateOf(0) }
+    var bestStreak by remember { mutableIntStateOf(0) }
+    var totalBonusXp by remember { mutableIntStateOf(0) }
+    var totalBonusStars by remember { mutableIntStateOf(0) }
+    var confettiTrigger by remember { mutableIntStateOf(0) }
+    var burstTrigger by remember { mutableIntStateOf(0) }
 
     val builtWord = selectedIndices.joinToString("") { shuffledLetters[it] }
+    val feedback = remember(puzzle.id, checkedCorrect, streak) {
+        when (checkedCorrect) {
+            true -> YooziFeedbackBank.positiveFeedback(SubjectId.PERSIAN, streak, currentIndex + 3)
+            false -> YooziFeedbackBank.correctiveFeedback(SubjectId.PERSIAN, currentIndex + 3)
+            null -> null
+        }
+    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .widthIn(max = 600.dp)
-    ) {
-        PanjomestanTopBar(
-            title = "معمای واژه‌ها و علوم",
-            onBackClick = onBack,
-            trailing = {
-                StatBadgePill(Icons.Rounded.Star, "${currentIndex + 1}/${puzzles.size}", GoldenDeep, GoldenSoft)
-            }
-        )
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 600.dp)
+                .align(Alignment.TopCenter)
+        ) {
+            PanjomestanTopBar(
+                title = "معمای واژه‌ها و علوم",
+                onBackClick = onBack,
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (streak >= 2) {
+                            StatBadgePill(Icons.Rounded.LocalFireDepartment, "×${streak.toPersianDigits()}", AdventureOrange, AdventureOrangeSoft)
+                        }
+                        StatBadgePill(Icons.Rounded.Star, "${(currentIndex + 1).toPersianDigits()}/${puzzles.size.toPersianDigits()}", GoldenDeep, GoldenSoft)
+                    }
+                }
+            )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -881,7 +1039,30 @@ private fun WordBuilderGameView(
                     onClick = {
                         val correct = builtWord == puzzle.answerFa
                         checkedCorrect = correct
-                        if (correct) solvedCount++
+                        if (correct) {
+                            solvedCount++
+                            streak++
+                            if (streak > bestStreak) bestStreak = streak
+                            val bXp = YooziFeedbackBank.streakBonusXp(streak)
+                            totalBonusXp += bXp
+                            totalBonusStars += YooziFeedbackBank.streakBonusStars(streak)
+                            confettiTrigger++
+                            burstTrigger++
+                            val fb = YooziFeedbackBank.positiveFeedback(SubjectId.PERSIAN, streak, currentIndex + 3)
+                            voice?.speakPositiveFeedback(
+                                headline = fb.headlineFa,
+                                subtitle = fb.subtitleFa,
+                                bonusText = if (streak >= 2 && bXp > 0) "${bXp.toPersianDigits()} امتیاز جایزه‌ی کمبو گرفتی!" else null
+                            )
+                        } else {
+                            streak = 0
+                            val fb = YooziFeedbackBank.correctiveFeedback(SubjectId.PERSIAN, currentIndex + 3)
+                            voice?.speakCorrectiveFeedback(
+                                headline = fb.headlineFa,
+                                correctAnswer = puzzle.answerFa,
+                                tip = puzzle.explanationFa
+                            )
+                        }
                     },
                     enabled = builtWord.length >= 2,
                     modifier = Modifier
@@ -893,29 +1074,31 @@ private fun WordBuilderGameView(
                 ) {
                     Text("بررسی پاسخ", color = PureWhite, style = MaterialTheme.typography.labelLarge)
                 }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (checkedCorrect == true) SuccessGreenSoft else GoldenSoft,
-                    border = BorderStroke(1.dp, if (checkedCorrect == true) SuccessGreen else GoldenYellow),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = if (checkedCorrect == true) "آفرین! پاسخ کاملاً درست است: «${puzzle.answerFa}»" else "پاسخ درست: «${puzzle.answerFa}»",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = DeepBlue,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(puzzle.explanationFa, style = MaterialTheme.typography.bodySmall, color = DeepBlue)
+            } else if (feedback != null) {
+                YooziFeedbackCard(
+                    visible = true,
+                    isCorrect = checkedCorrect == true,
+                    feedback = feedback,
+                    correctAnswerLabel = if (checkedCorrect == false) puzzle.answerFa else null,
+                    explanationFa = puzzle.explanationFa,
+                    onReplayVoice = {
+                        if (checkedCorrect == true) {
+                            voice?.speakPositiveFeedback(feedback.headlineFa, feedback.subtitleFa)
+                        } else {
+                            voice?.speakCorrectiveFeedback(
+                                headline = feedback.headlineFa,
+                                correctAnswer = puzzle.answerFa,
+                                tip = puzzle.explanationFa
+                            )
+                        }
                     }
-                }
+                )
                 Button(
                     onClick = {
                         if (currentIndex < puzzles.lastIndex) {
                             currentIndex++
                         } else {
-                            onFinish(solvedCount, puzzles.size)
+                            onFinish(solvedCount, puzzles.size, bestStreak, totalBonusXp, totalBonusStars)
                         }
                     },
                     modifier = Modifier
@@ -933,5 +1116,15 @@ private fun WordBuilderGameView(
                 }
             }
         }
+        }
+        ConfettiBurstOverlay(triggerKey = confettiTrigger)
+        FloatingScoreBurst(
+            triggerKey = burstTrigger,
+            labelFa = if (streak >= 2) "کمبو ×${streak.toPersianDigits()}! آفرین!" else "واژه درست!",
+            isCombo = streak >= 2,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 104.dp)
+        )
     }
 }

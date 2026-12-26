@@ -1,11 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,18 +24,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocalLibrary
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TaskAlt
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -50,26 +41,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
+import com.example.audio.LocalYooziVoice
 import com.example.data.seed.SeedContent
 import com.example.domain.model.LessonModel
 import com.example.domain.model.SubjectId
+import com.example.ui.components.AnimatedYooziAvatar
+import com.example.ui.components.AnimatedYooziHeroCard
 import com.example.ui.components.AsyncAssetImage
+import com.example.ui.components.FlyingButterfliesOverlay
 import com.example.ui.components.LevelProgressCard
+import com.example.ui.components.PulsingPlayBadge
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatBadgePill
-import com.example.ui.components.YooziAvatar
+import com.example.ui.components.YooziSpeakPill
+import com.example.ui.components.lessonIllustrationRes
+import com.example.ui.components.subjectIllustrationRes
 import com.example.ui.components.subjectStyle
 import com.example.ui.components.toPersianDigits
 import com.example.ui.theme.AdventureOrange
@@ -81,7 +76,6 @@ import com.example.ui.theme.GoldenSoft
 import com.example.ui.theme.GoldenYellow
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SuccessGreen
-import com.example.ui.theme.SuccessGreenSoft
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.Turquoise
 import com.example.ui.theme.TurquoiseSoft
@@ -100,17 +94,13 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val profile = uiState.profile
+    val voice = LocalYooziVoice.current
+    LaunchedEffect(Unit) {
+        voice?.speakWelcomeOnce(profile.displayName)
+    }
     val nextLesson = SeedContent.allLessons.firstOrNull { !uiState.completedLessonIds.contains(it.id) }
         ?: SeedContent.allLessons.first()
     val recommendedLessons = SeedContent.allLessons.filter { it.id != nextLesson.id }.take(4)
-
-    val infinite = rememberInfiniteTransition(label = "yoozi_wave")
-    val waveTilt by infinite.animateFloat(
-        initialValue = -5f,
-        targetValue = 5f,
-        animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "tilt"
-    )
 
     Box(
         modifier = modifier
@@ -134,14 +124,14 @@ fun HomeScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        YooziAvatar(avatarIndex = profile.avatarIndex, sizeDp = 50)
-                        Column {
+                        AnimatedYooziAvatar(avatarIndex = profile.avatarIndex, sizeDp = 44)
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "سلام ${profile.displayName}! 👋",
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = DeepBlue,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -150,122 +140,60 @@ fun HomeScreen(
                             Text(
                                 text = "${profile.role.titleFa} • ${profile.grade}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Box {
-                        IconButton(
-                            onClick = onOpenNotifications,
-                            modifier = Modifier.testTag("home_notifications_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Notifications,
-                                contentDescription = "اعلان‌ها",
-                                tint = DeepBlue
-                            )
-                        }
-                        if (uiState.unreadNotificationsCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = (-6).dp, y = 6.dp)
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(AdventureOrange),
-                                contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        YooziSpeakPill(
+                            label = "معرفی دهکده",
+                            onClick = { voice?.speakWelcome(profile.displayName) },
+                            isAccent = true,
+                            testTag = "home_yoozi_voice_button"
+                        )
+                        Box {
+                            IconButton(
+                                onClick = onOpenNotifications,
+                                modifier = Modifier.testTag("home_notifications_button")
                             ) {
-                                Text(
-                                    text = uiState.unreadNotificationsCount.toPersianDigits(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = PureWhite,
-                                    fontWeight = FontWeight.Bold
+                                Icon(
+                                    imageVector = Icons.Rounded.Notifications,
+                                    contentDescription = "اعلان‌ها",
+                                    tint = DeepBlue
                                 )
+                            }
+                            if (uiState.unreadNotificationsCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = (-6).dp, y = 6.dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(AdventureOrange),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = uiState.unreadNotificationsCount.toPersianDigits(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PureWhite,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Hero Greeting Banner with Waving Yoozi
+            // Living Animated Storybook Hero with Yoozi, Petals, Sparkles & Butterflies
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(26.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(listOf(DeepBlue, Turquoise))
-                            )
-                            .padding(18.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = GoldenYellow.copy(alpha = 0.25f)
-                                ) {
-                                    Text(
-                                        text = "دهکده آموزشی پنجمستان",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = GoldenYellow,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "سلام قهرمان! آماده‌ای امروز چیزهای جدیدی کشف کنی؟",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = PureWhite,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Button(
-                                    onClick = onOpenMap,
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("home_explore_map_button"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = GoldenYellow),
-                                    contentPadding = PaddingValues(horizontal = 16.dp)
-                                ) {
-                                    Text(
-                                        text = "ورود به نقشه دهکده",
-                                        color = DeepBlue,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = null,
-                                        tint = DeepBlue,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            AsyncAssetImage(
-                                resId = R.drawable.img_yoozi_mascot,
-                                contentDescription = "یوزی در حال سلام دادن",
-                                modifier = Modifier
-                                    .size(106.dp)
-                                    .rotate(waveTilt)
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(WarmCream),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
-                    }
-                }
+                AnimatedYooziHeroCard(onOpenMap = onOpenMap)
             }
 
             // Level, Stars & Streak Progress Overview
@@ -367,12 +295,17 @@ fun HomeScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
+                                .size(62.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(style.bgColor),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(style.icon, contentDescription = null, tint = style.color, modifier = Modifier.size(30.dp))
+                            AsyncAssetImage(
+                                resId = lessonIllustrationRes(nextLesson),
+                                contentDescription = "تصویر انیمیشنی ${nextLesson.titleFa}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -395,15 +328,7 @@ fun HomeScreen(
                                 color = TextSecondary
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(DeepBlue),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "شروع درس", tint = PureWhite)
-                        }
+                        PulsingPlayBadge()
                     }
                 }
             }
@@ -425,24 +350,44 @@ fun HomeScreen(
                             .count { uiState.completedLessonIds.contains(it.id) }
                         Card(
                             modifier = Modifier
-                                .width(142.dp)
+                                .width(158.dp)
                                 .clickable { onOpenSubject(subject.id) }
                                 .testTag("home_subject_${subject.id.key}"),
                             shape = RoundedCornerShape(20.dp),
                             colors = CardDefaults.cardColors(containerColor = style.bgColor),
                             border = BorderStroke(1.dp, style.color.copy(alpha = 0.25f))
                         ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
+                            Column(modifier = Modifier.padding(10.dp)) {
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .fillMaxWidth()
+                                        .aspectRatio(16f / 10f)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(PureWhite),
-                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(style.icon, contentDescription = subject.titleFa, tint = style.color)
+                                    AsyncAssetImage(
+                                        resId = subjectIllustrationRes(subject.id),
+                                        contentDescription = "تصویر انیمیشنی ${subject.titleFa} با یوزی",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Surface(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp),
+                                        shape = CircleShape,
+                                        color = PureWhite.copy(alpha = 0.92f)
+                                    ) {
+                                        Icon(
+                                            imageVector = style.icon,
+                                            contentDescription = null,
+                                            tint = style.color,
+                                            modifier = Modifier
+                                                .padding(5.dp)
+                                                .size(16.dp)
+                                        )
+                                    }
                                 }
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = subject.titleFa,
                                     style = MaterialTheme.typography.titleMedium,
@@ -514,16 +459,32 @@ fun HomeScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (done) SuccessGreenSoft else style.bgColor),
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(style.bgColor),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = if (done) Icons.Rounded.CheckCircle else style.icon,
-                                        contentDescription = null,
-                                        tint = if (done) SuccessGreen else style.color
+                                    AsyncAssetImage(
+                                        resId = lessonIllustrationRes(lesson),
+                                        contentDescription = "تصویر انیمیشنی ${lesson.titleFa}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
                                     )
+                                    if (done) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(SuccessGreen.copy(alpha = 0.45f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = "تکمیل شده",
+                                                tint = PureWhite,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -594,6 +555,13 @@ fun HomeScreen(
                 }
             }
         }
+
+        // Live animated butterflies flying gracefully across the entire Home screen
+        // Pure Canvas decoration with no click handler so all touches pass straight through.
+        FlyingButterfliesOverlay(
+            butterflyCount = 5,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 

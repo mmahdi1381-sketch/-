@@ -10,6 +10,7 @@ import com.example.data.local.TeacherAssignmentEntity
 import com.example.data.local.UserPreferences
 import com.example.data.seed.SeedContent
 import com.example.domain.model.LessonModel
+import com.example.domain.model.SavedAccount
 import com.example.domain.model.SubjectId
 import com.example.domain.model.UserProfile
 import com.example.domain.model.UserRole
@@ -21,6 +22,7 @@ class PanjomestanRepository(
     private val prefs: UserPreferences
 ) {
     val userProfile: Flow<UserProfile> = prefs.userProfileFlow
+    val savedAccounts: Flow<List<SavedAccount>> = prefs.savedAccountsFlow
     val completedLessonIds: Flow<Set<String>> = dao.observeCompletedLessons().map { list ->
         list.map { it.lessonId }.toSet()
     }
@@ -35,6 +37,7 @@ class PanjomestanRepository(
     val assignments: Flow<List<TeacherAssignmentEntity>> = dao.observeAssignments()
 
     suspend fun ensureSeeded() {
+        prefs.awaitInitialLoad()
         if (dao.countNotifications() == 0) {
             SeedContent.initialNotifications.forEach { dao.insertNotification(it) }
         }
@@ -45,17 +48,85 @@ class PanjomestanRepository(
 
     suspend fun setOnboardingCompleted() = prefs.setOnboardingCompleted(true)
 
-    suspend fun completeAuth(name: String, grade: String, role: UserRole, avatarIndex: Int) {
-        prefs.completeAuth(name, grade, role, avatarIndex)
+    private suspend fun currentLessonIdsSnapshot(): Set<String> =
+        dao.getCompletedLessonsSnapshot().map { it.lessonId }.toSet()
+
+    private suspend fun restoreCompletedLessons(lessonIds: Set<String>) {
+        dao.clearCompletedLessons()
+        if (lessonIds.isNotEmpty()) {
+            val entities = lessonIds.map { id ->
+                val subjectKey = SeedContent.allLessons
+                    .firstOrNull { it.id == id }?.subjectId?.key ?: "math"
+                LessonProgressEntity(lessonId = id, subjectKey = subjectKey)
+            }
+            dao.insertCompletedLessons(entities)
+        }
+    }
+
+    suspend fun completeAuth(
+        username: String,
+        password: String,
+        name: String,
+        grade: String,
+        role: UserRole,
+        avatarIndex: Int,
+        isNewRegistration: Boolean
+    ): SavedAccount {
+        val prevLessons = currentLessonIdsSnapshot()
+        val account = prefs.registerOrSwitchAccount(
+            username = username,
+            password = password,
+            name = name,
+            grade = grade,
+            role = role,
+            avatarIndex = avatarIndex,
+            isNewRegistration = isNewRegistration,
+            previousCompletedLessons = prevLessons
+        )
+        restoreCompletedLessons(account.completedLessonIds)
+        return account
+    }
+
+    suspend fun quickLoginSavedAccount(accountId: String): SavedAccount? {
+        val prevLessons = currentLessonIdsSnapshot()
+        val restored = prefs.quickLoginSavedAccount(accountId, prevLessons)
+        if (restored != null) {
+            restoreCompletedLessons(restored.completedLessonIds)
+        }
+        return restored
+    }
+
+    suspend fun verifyCredentials(username: String, password: String): Result<SavedAccount?> {
+        val existing = prefs.findAccountByUsername(username) ?: return Result.success(null)
+        if (existing.hasPassword && password.isNotBlank()) {
+            val enteredHash = UserPreferences.hashPassword(password.trim())
+            if (enteredHash != existing.passwordHash) {
+                return Result.failure(IllegalArgumentException("رمز عبور اشتباه است!"))
+            }
+        }
+        return Result.success(existing)
+    }
+
+    suspend fun deleteSavedAccount(accountId: String) {
+        prefs.deleteSavedAccount(accountId)
     }
 
     suspend fun updateProfile(name: String, grade: String, avatarIndex: Int) {
         prefs.updateProfile(name, grade, avatarIndex)
+        prefs.saveActiveSnapshot(currentLessonIdsSnapshot())
     }
 
-    suspend fun switchRole(role: UserRole) = prefs.switchRole(role)
+    suspend fun switchRole(role: UserRole) {
+        prefs.switchRole(role)
+        prefs.saveActiveSnapshot(currentLessonIdsSnapshot())
+    }
 
-    suspend fun completeLesson(lesson: LessonModel, alreadyCompleted: Boolean) {
+    suspend fun completeLesson(
+        lesson: LessonModel,
+        alreadyCompleted: Boolean,
+        bonusXp: Int = 0,
+        bonusStars: Int = 0
+    ) {
         dao.markLessonCompleted(
             LessonProgressEntity(
                 lessonId = lesson.id,
@@ -63,19 +134,22 @@ class PanjomestanRepository(
             )
         )
         if (!alreadyCompleted) {
+            val totalXp = lesson.xpReward + bonusXp
+            val totalStars = lesson.starReward + bonusStars
             prefs.awardProgress(
-                xp = lesson.xpReward,
-                stars = lesson.starReward,
+                xp = totalXp,
+                stars = totalStars,
                 addedMinutes = lesson.estimatedMinutes
             )
             dao.insertNotification(
                 AppNotificationEntity(
-                    titleFa = "آفرین! درس تمام شد",
-                    messageFa = "یوزی به تو افتخار می‌کند! «${lesson.titleFa}» را کامل کردی و ${lesson.starReward} ستاره گرفتی.",
+                    titleFa = if (bonusStars > 0) "آفرین! درس و تمرین عالی تمام شد" else "آفرین! درس تمام شد",
+                    messageFa = "یوزی به تو افتخار می‌کند! «${lesson.titleFa}» را کامل کردی و $totalStars ستاره گرفتی.",
                     type = "lesson"
                 )
             )
         }
+        prefs.saveActiveSnapshot(currentLessonIdsSnapshot())
     }
 
     suspend fun recordQuizResult(
@@ -96,6 +170,7 @@ class PanjomestanRepository(
             )
         )
         prefs.awardProgress(xp = xpEarned, stars = starsEarned, addedMinutes = 5)
+        prefs.saveActiveSnapshot(currentLessonIdsSnapshot())
         dao.insertNotification(
             AppNotificationEntity(
                 titleFa = "نتیجه عالی در $modeTitleFa!",
@@ -165,5 +240,7 @@ class PanjomestanRepository(
         )
     }
 
-    suspend fun logout() = prefs.logout()
+    suspend fun logout() {
+        prefs.logout(currentLessonIdsSnapshot())
+    }
 }

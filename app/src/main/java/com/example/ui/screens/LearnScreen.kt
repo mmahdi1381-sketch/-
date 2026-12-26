@@ -31,17 +31,20 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,19 +53,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.audio.LocalYooziVoice
 import com.example.data.seed.SeedContent
 import com.example.domain.model.LessonModel
 import com.example.domain.model.SubjectId
 import com.example.ui.components.AsyncAssetImage
+import com.example.ui.components.ConfettiBurstOverlay
+import com.example.ui.components.FloatingScoreBurst
+import com.example.ui.components.LessonCoverRegistry
 import com.example.ui.components.MathExpressionCard
 import com.example.ui.components.PanjomestanTopBar
 import com.example.ui.components.SmartOptionLabel
 import com.example.ui.components.StatBadgePill
 import com.example.ui.components.TextbookImageCard
+import com.example.ui.components.YooziFeedbackBank
+import com.example.ui.components.YooziFeedbackCard
+import com.example.ui.components.YooziLessonBanner
+import com.example.ui.components.lessonIllustrationRes
+import com.example.ui.components.subjectIllustrationRes
 import com.example.ui.components.subjectStyle
 import com.example.ui.components.toPersianDigits
 import com.example.ui.theme.AdventureOrange
@@ -88,7 +101,7 @@ fun LearnScreen(
     initialSubjectId: SubjectId?,
     initialLesson: LessonModel?,
     onClearInitialSelection: () -> Unit,
-    onCompleteLesson: (LessonModel) -> Unit,
+    onCompleteLesson: (LessonModel, Boolean) -> Unit,
     onStartSubjectQuiz: (SubjectId) -> Unit,
     onStartChapterQuiz: (SubjectId, String) -> Unit = { s, _ -> onStartSubjectQuiz(s) },
     onOpenLibrary: () -> Unit,
@@ -121,7 +134,7 @@ fun LearnScreen(
                         selectedLesson = null
                         onClearInitialSelection()
                     },
-                    onComplete = { onCompleteLesson(selectedLesson!!) },
+                    onComplete = { solvedExercise -> onCompleteLesson(selectedLesson!!, solvedExercise) },
                     onTakeQuiz = { onStartSubjectQuiz(selectedLesson!!.subjectId) }
                 )
             }
@@ -210,12 +223,17 @@ fun LearnScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(60.dp)
+                                        .size(66.dp)
                                         .clip(RoundedCornerShape(18.dp))
                                         .background(style.bgColor),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(style.icon, contentDescription = subject.titleFa, tint = style.color, modifier = Modifier.size(32.dp))
+                                    AsyncAssetImage(
+                                        resId = subjectIllustrationRes(subject.id),
+                                        contentDescription = "تصویر انیمیشنی ${subject.titleFa} با یوزی",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(
@@ -305,25 +323,37 @@ private fun SubjectDetailContent(
                     colors = CardDefaults.cardColors(containerColor = style.bgColor),
                     border = BorderStroke(1.dp, style.color.copy(alpha = 0.25f))
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(PureWhite),
-                            contentAlignment = Alignment.Center
+                        YooziLessonBanner(
+                            resId = subjectIllustrationRes(subject.id),
+                            contentDescription = "ماجراجویی ${subject.titleFa} با یوزی",
+                            badgeText = subject.mapZoneNameFa,
+                            accentColor = style.color,
+                            testTag = "subject_banner_${subject.id.key}"
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(style.icon, contentDescription = null, tint = style.color, modifier = Modifier.size(30.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(subject.mapZoneNameFa, style = MaterialTheme.typography.labelMedium, color = style.color, fontWeight = FontWeight.Bold)
-                            Text(subject.descriptionFa, style = MaterialTheme.typography.bodyMedium, color = DeepBlue)
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(PureWhite),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(style.icon, contentDescription = null, tint = style.color, modifier = Modifier.size(26.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(subject.titleFa, style = MaterialTheme.typography.titleMedium, color = DeepBlue, fontWeight = FontWeight.Bold)
+                                Text(subject.descriptionFa, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            }
                         }
                     }
                 }
@@ -452,28 +482,53 @@ private fun LessonDetailContent(
     lesson: LessonModel,
     isCompleted: Boolean,
     onBack: () -> Unit,
-    onComplete: () -> Unit,
+    onComplete: (solvedExercise: Boolean) -> Unit,
     onTakeQuiz: () -> Unit
 ) {
     val style = subjectStyle(lesson.subjectId)
+    val voice = LocalYooziVoice.current
+    LaunchedEffect(lesson.id) {
+        voice?.speakLessonIntro(lesson.titleFa, lesson.summaryFa)
+    }
     var videoWatched by remember { mutableStateOf(false) }
-    var selectedOption by remember { mutableIntStateOf(-1) }
+    var selectedOption by remember(lesson.id) { mutableIntStateOf(-1) }
+    var attemptCount by remember(lesson.id) { mutableIntStateOf(0) }
+    var solvedOnce by remember(lesson.id) { mutableStateOf(false) }
+    var confettiTrigger by remember(lesson.id) { mutableIntStateOf(0) }
+    var burstTrigger by remember(lesson.id) { mutableIntStateOf(0) }
     var showHint by remember { mutableStateOf(false) }
     val isAnswerCorrect = selectedOption == lesson.correctOptionIndex
+    val feedback = remember(lesson.id, selectedOption, attemptCount) {
+        if (selectedOption == -1) null
+        else if (isAnswerCorrect) {
+            YooziFeedbackBank.positiveFeedback(
+                subjectId = lesson.subjectId,
+                streak = if (attemptCount == 1) 2 else 1,
+                seed = lesson.id.hashCode() + attemptCount
+            )
+        } else {
+            YooziFeedbackBank.correctiveFeedback(
+                subjectId = lesson.subjectId,
+                seed = lesson.id.hashCode() + attemptCount
+            )
+        }
+    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .widthIn(max = 640.dp)
-    ) {
-        PanjomestanTopBar(title = lesson.titleFa, onBackClick = onBack)
+    Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .widthIn(max = 640.dp)
+                .align(Alignment.TopCenter)
         ) {
+            PanjomestanTopBar(title = lesson.titleFa, onBackClick = onBack)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
             // Video preview card
             Card(
                 modifier = Modifier
@@ -531,11 +586,30 @@ private fun LessonDetailContent(
                                 .size(44.dp)
                                 .clip(CircleShape)
                         )
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("آموزش مصور با یوزی", style = MaterialTheme.typography.titleMedium, color = DeepBlue, fontWeight = FontWeight.Bold)
                             Text(lesson.summaryFa, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
+                        IconButton(
+                            onClick = { voice?.speakLessonIntro(lesson.titleFa, lesson.summaryFa) },
+                            modifier = Modifier.testTag("lesson_intro_voice_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VolumeUp,
+                                contentDescription = "پخش توضیح صوتی یوزی",
+                                tint = style.color
+                            )
+                        }
                     }
+                    val coverSpec = remember(lesson.id) { LessonCoverRegistry.specFor(lesson) }
+                    YooziLessonBanner(
+                        resId = coverSpec.imageRes,
+                        contentDescription = "تصویر انیمیشنی درسنامه «${lesson.titleFa}» با یوزی",
+                        badgeText = coverSpec.badgeFa,
+                        accentColor = coverSpec.accentColor,
+                        coverSpec = coverSpec,
+                        testTag = "lesson_yoozi_banner_${lesson.id}"
+                    )
                     lesson.explanationParagraphs.forEach { para ->
                         Text(
                             text = "• $para",
@@ -607,8 +681,16 @@ private fun LessonDetailContent(
                         Text("تمرین تعاملی", style = MaterialTheme.typography.titleMedium, color = DeepBlue, fontWeight = FontWeight.Bold)
                         Surface(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable { showHint = !showHint },
+                                .clickable {
+                                    val next = !showHint
+                                    showHint = next
+                                    if (next) {
+                                        voice?.speakHint(lesson.exerciseHintFa)
+                                    }
+                                }
+                                .testTag("lesson_hint_button"),
                             color = PureWhite
                         ) {
                             Text(
@@ -653,7 +735,36 @@ private fun LessonDetailContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable { selectedOption = idx }
+                                .clickable {
+                                    selectedOption = idx
+                                    attemptCount++
+                                    val correct = idx == lesson.correctOptionIndex
+                                    if (correct) {
+                                        solvedOnce = true
+                                        confettiTrigger++
+                                        burstTrigger++
+                                        val fb = YooziFeedbackBank.positiveFeedback(
+                                            subjectId = lesson.subjectId,
+                                            streak = if (attemptCount == 1) 2 else 1,
+                                            seed = lesson.id.hashCode() + attemptCount
+                                        )
+                                        voice?.speakPositiveFeedback(
+                                            headline = fb.headlineFa,
+                                            subtitle = fb.subtitleFa,
+                                            bonusText = if (attemptCount == 1) "جایزه ویژه تمرین مال تو شد!" else null
+                                        )
+                                    } else {
+                                        val fb = YooziFeedbackBank.correctiveFeedback(
+                                            subjectId = lesson.subjectId,
+                                            seed = lesson.id.hashCode() + attemptCount
+                                        )
+                                        voice?.speakCorrectiveFeedback(
+                                            headline = fb.headlineFa,
+                                            correctAnswer = lesson.exerciseOptions.getOrNull(lesson.correctOptionIndex),
+                                            tip = lesson.exerciseHintFa
+                                        )
+                                    }
+                                }
                                 .testTag("lesson_option_$idx"),
                             color = bg,
                             border = BorderStroke(1.5.dp, border)
@@ -679,19 +790,35 @@ private fun LessonDetailContent(
                             }
                         }
                     }
-                    if (selectedOption != -1) {
-                        Text(
-                            text = if (isAnswerCorrect) "آفرین! پاسخ تو کاملاً درست بود! 🎉" else "دوباره تلاش کن، تو می‌توانی!",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isAnswerCorrect) SuccessGreen else ErrorCoral,
-                            fontWeight = FontWeight.Bold
+                    if (feedback != null) {
+                        YooziFeedbackCard(
+                            visible = true,
+                            isCorrect = isAnswerCorrect,
+                            feedback = feedback,
+                            correctAnswerLabel = if (!isAnswerCorrect) lesson.exerciseOptions.getOrNull(lesson.correctOptionIndex) else null,
+                            explanationFa = lesson.exerciseHintFa,
+                            retryHintFa = if (!isAnswerCorrect) "حالا دوباره گزینه درست رو لمس کن تا کاغذهای رنگی پخش بشن!" else if (!isCompleted) "جایزه ویژه تمرین: +۳ ستاره و +۱۵ تجربه موقع تکمیل درس!" else null,
+                            onReplayVoice = {
+                                if (isAnswerCorrect) {
+                                    voice?.speakPositiveFeedback(
+                                        headline = feedback.headlineFa,
+                                        subtitle = feedback.subtitleFa
+                                    )
+                                } else {
+                                    voice?.speakCorrectiveFeedback(
+                                        headline = feedback.headlineFa,
+                                        correctAnswer = lesson.exerciseOptions.getOrNull(lesson.correctOptionIndex),
+                                        tip = lesson.exerciseHintFa
+                                    )
+                                }
+                            }
                         )
                     }
                 }
             }
 
             Button(
-                onClick = onComplete,
+                onClick = { onComplete(solvedOnce) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -701,8 +828,13 @@ private fun LessonDetailContent(
             ) {
                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PureWhite)
                 Spacer(modifier = Modifier.width(8.dp))
+                val totalReward = lesson.starReward + if (solvedOnce && !isCompleted) 3 else 0
                 Text(
-                    text = if (isCompleted) "مرور دوباره درس" else "تکمیل درس و دریافت +${lesson.starReward.toPersianDigits()} ستاره",
+                    text = when {
+                        isCompleted -> "مرور دوباره درس"
+                        solvedOnce -> "تکمیل درس و دریافت +${totalReward.toPersianDigits()} ستاره (با جایزه تمرین!)"
+                        else -> "تکمیل درس و دریافت +${lesson.starReward.toPersianDigits()} ستاره"
+                    },
                     color = PureWhite,
                     style = MaterialTheme.typography.labelLarge
                 )
@@ -727,6 +859,16 @@ private fun LessonDetailContent(
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
+            }
         }
+        ConfettiBurstOverlay(triggerKey = confettiTrigger)
+        FloatingScoreBurst(
+            triggerKey = burstTrigger,
+            labelFa = if (attemptCount == 1) "+۱۵ تجربه و +۳ ستاره!" else "آفرین! درست شد!",
+            isCombo = attemptCount == 1,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 110.dp)
+        )
     }
 }
