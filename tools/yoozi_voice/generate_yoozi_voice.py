@@ -175,7 +175,11 @@ def send_tts_request(
         return json.loads(resp.read().decode("utf-8"))
 
 
-RETRYABLE_HTTP_CODES = {429, 500, 502, 503, 504}
+RETRYABLE_HTTP_CODES = {500, 502, 503, 504}
+
+
+class QuotaExceededError(RuntimeError):
+    """Raised when the Gemini API returns HTTP 429 quota/rate-limit exhaustion."""
 
 
 def verify_output_file(path: Path, fmt: str) -> tuple[bool, str]:
@@ -229,6 +233,8 @@ def synthesize_clip(
             break
         except urllib.error.HTTPError as e:
             err_body = redact_secret(e.read().decode("utf-8", errors="replace")[:400], api_key)
+            if e.code == 429:
+                raise QuotaExceededError(f"HTTP 429: {err_body}") from e
             if should_retry_without_speech_metadata(e.code, err_body):
                 print("         INFO Retrying once without speechMetadata...", flush=True)
                 try:
@@ -236,6 +242,8 @@ def synthesize_clip(
                     break
                 except urllib.error.HTTPError as retry_err:
                     retry_body = redact_secret(retry_err.read().decode("utf-8", errors="replace")[:400], api_key)
+                    if retry_err.code == 429:
+                        raise QuotaExceededError(f"HTTP 429: {retry_body}") from retry_err
                     if retry_err.code in RETRYABLE_HTTP_CODES and attempt < max_attempts:
                         wait_s = 3 * attempt
                         print(f"         WARN HTTP {retry_err.code}; waiting {wait_s}s (attempt {attempt}/{max_attempts})", flush=True)
@@ -309,18 +317,20 @@ def convert_to_ogg_opus(wav_bytes: bytes, dest: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate offline Yoozi voice assets.")
     parser.add_argument("--manifest", default="tools/yoozi_voice/yoozi_voice_manifest.json")
+    parser.add_argument("--model", default="", help="Override TTS model ID without editing manifest")
     parser.add_argument("--output", default="")
     parser.add_argument("--only", default="", help="Comma-separated clip IDs to generate")
     parser.add_argument("--format", choices=["auto", "ogg", "wav"], default="auto")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--delay", type=float, default=1.5)
+    parser.add_argument("--allow-partial", action="store_true", help="Exit 0 when some clips remain missing (e.g., after HTTP 429 quota limit)")
     parser.add_argument("--verify-only", action="store_true", help="Validate existing output files without calling the API")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
     manifest_path = Path(args.manifest)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    model = manifest["model"]
+    model = args.model.strip() or manifest["model"]
     voice = manifest["voice"]
     language_code = manifest["language_code"]
     style = manifest["style"]
@@ -351,9 +361,15 @@ def main() -> int:
 
     if args.verify_only:
         _, invalid = verify_manifest_outputs(clips, output_dir, fmt)
-        if invalid:
-            print("Invalid/missing files:", ", ".join(invalid), file=sys.stderr)
+        missing = [item for item in invalid if "(missing)" in item]
+        corrupt = [item for item in invalid if "(missing)" not in item]
+        if corrupt:
+            print("Corrupt existing files:", ", ".join(corrupt), file=sys.stderr)
             return 1
+        if missing:
+            print(f"Missing files ({len(missing)}): " + ", ".join(missing))
+            if not args.allow_partial:
+                return 1
         return 0
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -365,6 +381,7 @@ def main() -> int:
     generated = 0
     skipped = 0
     failed: list[str] = []
+    quota_hit = False
 
     for idx, clip in enumerate(clips, start=1):
         cid = clip["id"]
@@ -387,23 +404,65 @@ def main() -> int:
                 dest.write_bytes(wav_bytes)
             ok, detail = verify_output_file(dest, fmt)
             if not ok:
+                dest.unlink(missing_ok=True)
                 raise RuntimeError(f"Output verification failed: {detail}")
             print(f"         OK   ({max(1, dest.stat().st_size // 1024)} KB)")
             generated += 1
+        except QuotaExceededError as exc:
+            if not (dest.exists() and verify_output_file(dest, fmt)[0]):
+                dest.unlink(missing_ok=True)
+            quota_hit = True
+            print(
+                f"         STOP Quota limit reached (HTTP 429) on {cid}: {redact_secret(str(exc), api_key)}",
+                file=sys.stderr,
+            )
+            print("Stopping generation gracefully so valid files can be verified and saved.", flush=True)
+            break
         except Exception as exc:
+            if not (dest.exists() and verify_output_file(dest, fmt)[0]):
+                dest.unlink(missing_ok=True)
             print(f"         FAIL {cid}: {redact_secret(str(exc), api_key)}", file=sys.stderr)
             failed.append(cid)
 
         if idx < len(clips) and args.delay > 0:
             time.sleep(args.delay)
 
-    print(f"\nDone. generated={generated}, skipped={skipped}, failed={len(failed)}")
+    print(
+        f"\nDone. generated={generated}, skipped={skipped}, failed={len(failed)}, quota_hit={quota_hit}"
+    )
     _, invalid = verify_manifest_outputs(clips, output_dir, fmt)
+    missing = [item for item in invalid if "(missing)" in item]
+    corrupt = [item for item in invalid if "(missing)" not in item]
+
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+    if summary_path:
+        valid_count = len(clips) - len(invalid)
+        status_note = "Complete" if not invalid else ("Partial (HTTP 429 quota reached)" if quota_hit else "Partial (some clips remaining)")
+        lines = [
+            "### Yoozi Voice Generation Summary",
+            f"- **Model:** `{model}` | **Voice:** `{voice}` | **Lang:** `{language_code}` | **Format:** `{fmt}`",
+            f"- **Status:** {status_note}",
+            f"- **Valid files ready:** {valid_count}/{len(clips)}",
+            f"- **Generated this run:** {generated} | **Skipped (already valid):** {skipped} | **Missing:** {len(missing)} | **Failed:** {len(failed)}",
+        ]
+        if missing:
+            lines.append("- **Next step:** Run the workflow again after quota resets to generate only the missing clips.")
+        with open(summary_path, "a", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+
+    if corrupt:
+        print("Corrupt files:", ", ".join(corrupt), file=sys.stderr)
+        return 1
     if failed:
         print("Failed IDs:", ", ".join(failed), file=sys.stderr)
+        if not args.allow_partial:
+            return 1
+    if quota_hit and args.allow_partial:
+        return 0
+    if missing and not args.allow_partial:
+        print("Missing files:", ", ".join(missing), file=sys.stderr)
         return 1
-    if invalid:
-        print("Invalid/missing files:", ", ".join(invalid), file=sys.stderr)
+    if quota_hit:
         return 1
     return 0
 

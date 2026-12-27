@@ -3,8 +3,13 @@ name: Generate Yoozi Voice
 on:
   workflow_dispatch:
     inputs:
+      model:
+        description: 'Gemini TTS model ID (overrides manifest without modifying it)'
+        required: false
+        default: 'gemini-3.1-flash-tts'
+        type: string
       mode:
-        description: 'Generation mode: all 63 clips or a single clip'
+        description: 'Generation mode: all missing clips or a single clip'
         required: false
         default: 'all'
         type: choice
@@ -27,9 +32,9 @@ on:
         default: '1.5'
         type: string
       commit_to_repo:
-        description: 'Commit verified .ogg files directly to this branch with [skip ci] (does not trigger APK build)'
+        description: 'Commit all verified valid .ogg files (including partial progress) with [skip ci]'
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -52,10 +57,15 @@ jobs:
 
       - name: Validate workflow inputs
         env:
+          MODEL: ${{ inputs.model }}
           MODE: ${{ inputs.mode }}
           CLIP_ID: ${{ inputs.clip_id }}
           DELAY_SECONDS: ${{ inputs.delay_seconds }}
         run: |
+          if [[ ! "$MODEL" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+            echo "Error: Invalid model identifier." >&2
+            exit 2
+          fi
           if [[ "$MODE" != "all" && "$MODE" != "single" ]]; then
             echo "Error: mode must be 'all' or 'single'." >&2
             exit 2
@@ -88,12 +98,13 @@ jobs:
 
       - name: Validate script and manifest alignment
         env:
+          MODEL: ${{ inputs.model }}
           MODE: ${{ inputs.mode }}
           CLIP_ID: ${{ inputs.clip_id }}
         run: |
           python3 -m py_compile tools/yoozi_voice/generate_yoozi_voice.py
           python3 - <<'PY'
-          import json, re
+          import json, os, re
           manifest = json.load(open('tools/yoozi_voice/yoozi_voice_manifest.json', encoding='utf-8'))
           kt = open('app/src/main/java/com/example/audio/YooziAudioCatalog.kt', encoding='utf-8').read()
           m_map = {c['id']: c['text'] for c in manifest['clips']}
@@ -103,26 +114,30 @@ jobs:
           missing = sorted(set(m_map) - set(kt_map))
           diffs = [k for k in m_map if k in kt_map and m_map[k] != kt_map[k]]
           assert not missing and not diffs, f"Manifest/catalog mismatch: missing={missing}, diffs={diffs}"
-          print(f"Manifest and YooziAudioCatalog aligned: {len(m_map)} clips | Model={manifest['model']} | Voice={manifest['voice']} | Lang={manifest['language_code']}")
+          model = os.environ['MODEL']
+          print(f"Manifest and YooziAudioCatalog aligned: {len(m_map)} clips | Active Model={model} | Voice={manifest['voice']} | Lang={manifest['language_code']}")
           PY
           if [ "$MODE" = "single" ]; then
-            python3 tools/yoozi_voice/generate_yoozi_voice.py --only "$CLIP_ID" --format ogg --dry-run
+            python3 tools/yoozi_voice/generate_yoozi_voice.py --model "$MODEL" --only "$CLIP_ID" --format ogg --dry-run
           else
-            python3 tools/yoozi_voice/generate_yoozi_voice.py --format ogg --dry-run | head -n 10
+            python3 tools/yoozi_voice/generate_yoozi_voice.py --model "$MODEL" --format ogg --dry-run | head -n 10
           fi
 
-      - name: Generate OGG voice clips into app/src/main/assets/yoozi_voice
+      - name: Generate missing OGG voice clips (resumable)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MODEL: ${{ inputs.model }}
           MODE: ${{ inputs.mode }}
           CLIP_ID: ${{ inputs.clip_id }}
           OVERWRITE: ${{ inputs.overwrite }}
           DELAY_SECONDS: ${{ inputs.delay_seconds }}
         run: |
           ARGS=(
+            "--model" "$MODEL"
             "--format" "ogg"
             "--output" "app/src/main/assets/yoozi_voice"
             "--delay" "$DELAY_SECONDS"
+            "--allow-partial"
           )
           if [ "$MODE" = "single" ]; then
             ARGS+=("--only" "$CLIP_ID")
@@ -132,21 +147,26 @@ jobs:
           fi
           python3 tools/yoozi_voice/generate_yoozi_voice.py "${ARGS[@]}"
 
-      - name: Verify completeness and integrity of generated OGG files
+      - name: Verify valid OGG files (allow partial progress)
         env:
+          MODEL: ${{ inputs.model }}
           MODE: ${{ inputs.mode }}
           CLIP_ID: ${{ inputs.clip_id }}
         run: |
           ARGS=(
+            "--model" "$MODEL"
             "--format" "ogg"
             "--output" "app/src/main/assets/yoozi_voice"
             "--verify-only"
+            "--allow-partial"
           )
           if [ "$MODE" = "single" ]; then
             ARGS+=("--only" "$CLIP_ID")
           fi
           python3 tools/yoozi_voice/generate_yoozi_voice.py "${ARGS[@]}"
-          ls -1 app/src/main/assets/yoozi_voice/*.ogg | wc -l | xargs -I{} echo "Total .ogg files in assets/yoozi_voice: {}"
+          shopt -s nullglob
+          FILES=(app/src/main/assets/yoozi_voice/*.ogg)
+          echo "Total valid .ogg files in assets/yoozi_voice: ${#FILES[@]}"
 
       - name: Upload generated OGG audio artifact
         if: always()
@@ -160,13 +180,20 @@ jobs:
       - name: Commit verified OGG files to repository (skip APK build)
         if: ${{ inputs.commit_to_repo == true }}
         run: |
+          shopt -s nullglob
+          FILES=(app/src/main/assets/yoozi_voice/*.ogg)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "No valid .ogg files found to commit."
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/src/main/assets/yoozi_voice/*.ogg
+          git add -- app/src/main/assets/yoozi_voice/*.ogg
           if git diff --cached --quiet; then
             echo "No new or updated .ogg files to commit."
           else
-            COUNT=$(git diff --cached --name-only | wc -l | tr -d ' ')
-            git commit -m "Add ${COUNT} offline Yoozi Fenrir OGG voice clips [skip ci]"
+            NEW_COUNT=$(git diff --cached --name-only | wc -l | tr -d ' ')
+            TOTAL_COUNT=${#FILES[@]}
+            git commit -m "Save ${NEW_COUNT} Yoozi Fenrir OGG voice clips (${TOTAL_COUNT}/63 ready) [skip ci]"
             git push
           fi
