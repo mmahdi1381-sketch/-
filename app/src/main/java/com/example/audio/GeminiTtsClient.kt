@@ -75,7 +75,8 @@ private data class WavFormat(
  */
 class GeminiTtsClient(context: Context) {
 
-    private val cacheDir = File(context.applicationContext.cacheDir, "yoozi_tts_cache").apply {
+    private val appContext = context.applicationContext ?: context
+    private val cacheDir = File(appContext.cacheDir, "yoozi_tts_cache").apply {
         if (!exists()) mkdirs()
     }
 
@@ -109,6 +110,12 @@ class GeminiTtsClient(context: Context) {
         }
         if (cachedRawExt != null) {
             return@withContext GeminiTtsResult.Success(cachedRawExt)
+        }
+
+        val firebaseInit = ensureFirebaseInitialized(appContext)
+        if (firebaseInit is FirebaseInitResult.Failed) {
+            Log.e(TAG, "Cannot call Gemini TTS because FirebaseApp is not initialized: ${firebaseInit.message}", firebaseInit.cause)
+            return@withContext GeminiTtsResult.Error(firebaseInit.message, firebaseInit.cause)
         }
 
         // gemini-3.8-flash-tts treats text strictly as a verbatim transcript; keep style in metadata.
