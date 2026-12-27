@@ -20,11 +20,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -171,13 +174,27 @@ fun YooziVoiceOverlayBar(
                             }
                         }
                     }
-                    Text(
-                        text = voiceError ?: subtitle.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PureWhite,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    val hasError = !voiceError.isNullOrBlank()
+                    if (hasError) {
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(
+                                text = voiceError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PureWhite,
+                                modifier = Modifier
+                                    .heightIn(max = 160.dp)
+                                    .verticalScroll(rememberScrollState())
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = subtitle.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PureWhite,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 IconButton(
                     onClick = { voice.stop() },

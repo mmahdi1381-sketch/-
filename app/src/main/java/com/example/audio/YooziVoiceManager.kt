@@ -33,8 +33,9 @@ private const val TAG = "YooziVoiceManager"
 
 /**
  * Yoozi's 11-year-old boy voice & sound-effects engine powered by Firebase AI Logic
- * (`gemini-3.1-flash-tts-preview`, voice `Fenrir`, Persian `fa-IR`) so natural Persian speech
- * works identically inside both the Android Streaming Emulator and every physical phone!
+ * (`gemini-3.8-flash-tts` via `GenerativeBackend.googleAI()`, voice `Fenrir`, Persian `fa-IR`)
+ * so natural Persian speech works identically inside both the Android Streaming Emulator and
+ * every physical phone!
  *
  * Also plays bundled joyful marimba/bell cues (`res/raw/sfx_yoozi_*.ogg`) via MediaPlayer,
  * caches synthesized voice clips on disk for instant replay, ducks background music ONLY
@@ -322,7 +323,7 @@ class YooziVoiceManager(
                         } else {
                             _hasPersianVoice.value = false
                             setActualSpeakingDucking(false)
-                            scheduleSubtitleDismiss(durationMs = 5500L)
+                            scheduleSubtitleDismiss(durationMs = 12_000L)
                         }
                     }
                 }

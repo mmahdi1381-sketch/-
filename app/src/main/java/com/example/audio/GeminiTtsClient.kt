@@ -15,9 +15,12 @@ import com.google.firebase.ai.type.TextPart
 import com.google.firebase.ai.type.Voice
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import androidx.core.text.HtmlCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
@@ -32,6 +35,8 @@ private const val TTS_VOICE_NAME = "Fenrir"
 private const val TTS_LANGUAGE_CODE = "fa-IR"
 private const val TTS_PROFILE_VERSION = "yoozi_male_boy_v3"
 private const val TTS_TIMEOUT_MS = 30_000L
+private const val TTS_RETRY_TIMEOUT_MS = 18_000L
+private const val MAX_ERROR_DISPLAY_CHARS = 420
 private const val DEFAULT_PCM_RATE = 24000
 private const val DEFAULT_CHANNELS = 1
 private const val DEFAULT_BITS_PER_SAMPLE = 16
@@ -39,6 +44,16 @@ private const val MAX_CACHE_FILES = 60
 private const val YOOZI_STYLE_DIRECTION =
     "Young male Iranian boy, 11 years old (strictly a boy's male voice). " +
         "Energetic, cheerful, warm, and friendly mascot guiding 5th-grade students in clear, lively Persian."
+
+private val AUTH_OR_BLOCKED_REGEX = Regex(
+    "\\b(?:401|403|429)\\b|app check|api key|permission|quota|resource_exhausted",
+    RegexOption.IGNORE_CASE
+)
+private val HTML_TAG_REGEX = Regex("<[^>]+>")
+private val SCRIPT_STYLE_REGEX = Regex(
+    "<(script|style)[^>]*>.*?</\\1>",
+    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+)
 
 sealed interface GeminiTtsResult {
     data class Success(val audioFile: File) : GeminiTtsResult
@@ -97,7 +112,7 @@ class GeminiTtsClient(context: Context) {
         }
 
         // gemini-3.8-flash-tts treats text strictly as a verbatim transcript; keep style in metadata.
-        val requestContent = content {
+        val styledContent = content {
             part(
                 TextPart(
                     text = cleaned,
@@ -109,8 +124,27 @@ class GeminiTtsClient(context: Context) {
         }
 
         try {
-            val response = withTimeout(TTS_TIMEOUT_MS) {
-                ttsModel.generateContent(requestContent)
+            val response = try {
+                withTimeout(TTS_TIMEOUT_MS) {
+                    ttsModel.generateContent(styledContent)
+                }
+            } catch (e: TimeoutCancellationException) {
+                throw e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!shouldRetryWithoutSpeechMetadata(e)) {
+                    throw e
+                }
+                currentCoroutineContext().ensureActive()
+                Log.w(
+                    TAG,
+                    "TTS call with SpeechMetadata failed; retrying once with plain Persian text. error=${e.message}",
+                    e
+                )
+                withTimeout(TTS_RETRY_TIMEOUT_MS) {
+                    ttsModel.generateContent(content { text(cleaned) })
+                }
             }
 
             val audioParts = response.candidates
@@ -122,9 +156,10 @@ class GeminiTtsClient(context: Context) {
                 .orEmpty()
 
             if (audioParts.isEmpty()) {
-                val fallbackText = response.text?.take(120).orEmpty()
+                val fallbackText = response.text?.take(160).orEmpty()
                 Log.e(TAG, "No InlineDataPart audio returned from $TTS_MODEL_NAME. text=$fallbackText")
-                return@withContext GeminiTtsResult.Error("خروجی صوتی از سرور دریافت نشد.")
+                val detail = if (fallbackText.isNotBlank()) " ($fallbackText)" else ""
+                return@withContext GeminiTtsResult.Error("خروجی صوتی از سرور دریافت نشد.$detail")
             }
 
             val outFile = writePlayableAudio(cacheKey, audioParts)
@@ -136,9 +171,60 @@ class GeminiTtsClient(context: Context) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Gemini TTS synthesis failed", e)
-            val msg = e.localizedMessage?.take(140) ?: "خطا در دریافت صدای یوزی از سرور."
-            GeminiTtsResult.Error(msg, e)
+            Log.e(TAG, "Gemini TTS synthesis failed [$TTS_MODEL_NAME/$TTS_VOICE_NAME/$TTS_LANGUAGE_CODE]: ${e.message}", e)
+            GeminiTtsResult.Error(formatDiagnosticError(e), e)
+        }
+    }
+
+    private fun shouldRetryWithoutSpeechMetadata(e: Exception): Boolean {
+        val raw = e.message.orEmpty()
+        if (raw.isBlank()) return false
+        if (AUTH_OR_BLOCKED_REGEX.containsMatchIn(raw)) return false
+        val lower = raw.lowercase()
+        val isHtmlResponse = lower.contains("<html") || lower.contains("<!doctype")
+        if (isHtmlResponse) return false
+        return lower.contains("speechmetadata") ||
+            lower.contains("speech_metadata") ||
+            lower.contains("unknown name") ||
+            lower.contains("invalid json payload") ||
+            lower.contains("unexpected response:")
+    }
+
+    private fun formatDiagnosticError(e: Exception): String {
+        val raw = e.message ?: e.localizedMessage ?: "خطای نامشخص در ارتباط با سرور صوتی."
+        val isUnexpected = raw.contains("Unexpected Response", ignoreCase = true)
+        val isHtml = raw.contains("<html", ignoreCase = true) || raw.contains("<!doctype", ignoreCase = true)
+        val cleanedDetail = sanitizeErrorSnippet(raw)
+
+        return when {
+            AUTH_OR_BLOCKED_REGEX.containsMatchIn(raw) && raw.contains("app check", ignoreCase = true) ->
+                "خطای App Check در اتصال به سرویس صوتی:\n$cleanedDetail"
+            raw.contains("403") ->
+                "دسترسی به سرویس صوتی رد شد (403):\n$cleanedDetail"
+            isUnexpected && isHtml ->
+                "پاسخ غیرمنتظره HTML از سرور (احتمالاً محدودیت شبکه/منطقه، پراکسی یا تنظیمات Firebase):\n$cleanedDetail"
+            isUnexpected ->
+                "پاسخ غیرمنتظره از سرور صوتی:\n$cleanedDetail"
+            else ->
+                cleanedDetail
+        }
+    }
+
+    private fun sanitizeErrorSnippet(raw: String): String {
+        val withoutScripts = SCRIPT_STYLE_REGEX.replace(raw, " ")
+        val text = if (HTML_TAG_REGEX.containsMatchIn(withoutScripts)) {
+            HtmlCompat.fromHtml(withoutScripts, HtmlCompat.FROM_HTML_MODE_COMPACT).toString()
+        } else {
+            withoutScripts
+        }
+        val normalized = text
+            .replace(Regex("[ \\t]+"), " ")
+            .replace(Regex("\\n{3,}"), "\n\n")
+            .trim()
+        return if (normalized.length > MAX_ERROR_DISPLAY_CHARS) {
+            normalized.take(MAX_ERROR_DISPLAY_CHARS) + "…"
+        } else {
+            normalized.ifBlank { "پاسخ خالی از سرور دریافت شد." }
         }
     }
 
