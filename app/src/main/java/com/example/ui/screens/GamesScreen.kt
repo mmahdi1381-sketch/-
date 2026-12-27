@@ -580,7 +580,8 @@ private fun QuizGameView(
                                     voice?.speakCorrectiveFeedback(
                                         headline = fb.headlineFa,
                                         correctAnswer = question.options.getOrNull(question.correctIndex),
-                                        tip = question.explanationFa
+                                        tip = question.explanationFa,
+                                        subtitle = fb.subtitleFa
                                     )
                                 }
                             }
@@ -622,7 +623,8 @@ private fun QuizGameView(
                                 voice?.speakCorrectiveFeedback(
                                     headline = feedback.headlineFa,
                                     correctAnswer = question.options.getOrNull(question.correctIndex),
-                                    tip = question.explanationFa
+                                    tip = question.explanationFa,
+                                    subtitle = feedback.subtitleFa
                                 )
                             }
                         }
@@ -1060,7 +1062,8 @@ private fun WordBuilderGameView(
                             voice?.speakCorrectiveFeedback(
                                 headline = fb.headlineFa,
                                 correctAnswer = puzzle.answerFa,
-                                tip = puzzle.explanationFa
+                                tip = puzzle.explanationFa,
+                                subtitle = fb.subtitleFa
                             )
                         }
                     },
@@ -1088,7 +1091,8 @@ private fun WordBuilderGameView(
                             voice?.speakCorrectiveFeedback(
                                 headline = feedback.headlineFa,
                                 correctAnswer = puzzle.answerFa,
-                                tip = puzzle.explanationFa
+                                tip = puzzle.explanationFa,
+                                subtitle = feedback.subtitleFa
                             )
                         }
                     }

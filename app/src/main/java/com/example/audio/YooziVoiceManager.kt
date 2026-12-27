@@ -271,7 +271,8 @@ class YooziVoiceManager(
     fun speakCorrectiveFeedback(
         headline: String,
         correctAnswer: String? = null,
-        tip: String? = null
+        tip: String? = null,
+        subtitle: String? = null
     ) {
         if (!soundEnabled) return
         playSfx(YooziSfx.WRONG)
@@ -284,7 +285,7 @@ class YooziVoiceManager(
                 add(cleanForSpeech(tip))
             }
         }
-        val clipCandidates = listOfNotNull(headline, tip)
+        val clipCandidates = listOfNotNull(headline, subtitle, tip)
         val paths = audioCatalog.resolveAssetPaths(texts = clipCandidates)
         presentOfflineSpeech(subtitle = displayParts.joinToString(" "), assetPaths = paths)
     }
@@ -322,11 +323,9 @@ class YooziVoiceManager(
                 pendingAssetQueue.addAll(assetPaths)
                 _isSpeaking.value = true
                 playNextQueuedAsset()
-            } else if (ttsReady) {
-                speakLocalFallback(cleaned)
             } else {
-                // Bundled audio clips not generated yet (or unmapped dynamic caption):
-                // play SFX (already triggered) and display the subtitle cleanly with zero errors.
+                // Only play bundled generated clips; for sections without audio yet,
+                // keep the joyful SFX + caption cleanly with zero error and no mismatched TTS voice.
                 setActualSpeakingDucking(false)
                 _isSpeaking.value = true
                 scheduleSubtitleDismiss(durationMs = (cleaned.length * 75L).coerceIn(3000L, 12_000L))

@@ -761,7 +761,8 @@ private fun LessonDetailContent(
                                         voice?.speakCorrectiveFeedback(
                                             headline = fb.headlineFa,
                                             correctAnswer = lesson.exerciseOptions.getOrNull(lesson.correctOptionIndex),
-                                            tip = lesson.exerciseHintFa
+                                            tip = lesson.exerciseHintFa,
+                                            subtitle = fb.subtitleFa
                                         )
                                     }
                                 }
@@ -808,7 +809,8 @@ private fun LessonDetailContent(
                                     voice?.speakCorrectiveFeedback(
                                         headline = feedback.headlineFa,
                                         correctAnswer = lesson.exerciseOptions.getOrNull(lesson.correctOptionIndex),
-                                        tip = lesson.exerciseHintFa
+                                        tip = lesson.exerciseHintFa,
+                                        subtitle = feedback.subtitleFa
                                     )
                                 }
                             }
