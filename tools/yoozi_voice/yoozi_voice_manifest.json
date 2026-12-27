@@ -1,0 +1,324 @@
+{
+  "model": "gemini-3.8-flash-tts",
+  "voice": "Fenrir",
+  "language_code": "fa-IR",
+  "style": "Young male Iranian boy, 11 years old (strictly a boy's male voice). Energetic, cheerful, warm, and friendly mascot guiding 5th-grade students in clear, lively Persian.",
+  "output_dir": "app/src/main/assets/yoozi_voice",
+  "clips": [
+    {
+      "id": "yoozi_welcome_main",
+      "category": "welcome",
+      "text": "سلام! به پنجمستان خوش اومدی! من یوزی هستم، راهنمای یادگیری تو! این‌جا می‌تونی همه‌ی شیش تا کتابِ پایه‌ی پنجم، یعنی ریاضی، علوم، فارسی، مطالعات اجتماعی، هدیه‌های آسمان و هنر رو با درسنامه‌های مصور، تمرین‌های تعاملی، بازی و آزمون‌های هیجان‌انگیز یاد بگیری و ستاره جمع کنی! بزن بریم با هم ماجراجویی رو شروع کنیم!"
+    },
+    {
+      "id": "game_memory_retry",
+      "category": "game",
+      "text": "جای این دو کارت رو به خاطر بسپار و دوباره تلاش کن!"
+    },
+    {
+      "id": "lesson_intro_generic",
+      "category": "lesson",
+      "text": "بیا با هم این درس قشنگ رو یاد بگیریم و بعدش تمرینش رو حل کنیم!"
+    },
+    {
+      "id": "hint_generic",
+      "category": "hint",
+      "text": "راهنمایی یوزی آماده است! نکته پایین صفحه رو با دقت بخون تا راحت جواب بدی."
+    },
+    {
+      "id": "praise_01",
+      "category": "praise_general",
+      "text": "هورا! دقیقاً درست زدی!"
+    },
+    {
+      "id": "praise_02",
+      "category": "praise_general",
+      "text": "ایول نابغه‌ی پنجمی!"
+    },
+    {
+      "id": "praise_03",
+      "category": "praise_general",
+      "text": "آفرین! یوزی برات دست و هورا زد!"
+    },
+    {
+      "id": "praise_04",
+      "category": "praise_general",
+      "text": "فوق‌العاده بود! می‌درخشی!"
+    },
+    {
+      "id": "praise_05",
+      "category": "praise_general",
+      "text": "بی‌نظیر! همین‌جوری ادامه بده!"
+    },
+    {
+      "id": "praise_06",
+      "category": "praise_general",
+      "text": "هزار آفرین! هوش و دقتت عالیه!"
+    },
+    {
+      "id": "praise_07",
+      "category": "praise_general",
+      "text": "درستِ درست! یه ستاره به افتخارت!"
+    },
+    {
+      "id": "praise_08",
+      "category": "praise_general",
+      "text": "چه پاسخ قشنگی! یوزی کلی ذوق کرد!"
+    },
+    {
+      "id": "streak_2",
+      "category": "streak",
+      "text": "دوبل درخشان! ادامه بده قهرمان!"
+    },
+    {
+      "id": "streak_3",
+      "category": "streak",
+      "text": "هت‌تریک! ۳ پاسخ درست پیاپی!"
+    },
+    {
+      "id": "streak_4",
+      "category": "streak",
+      "text": "۴ پاسخ درست پشت سر هم! طوفان هوش!"
+    },
+    {
+      "id": "streak_5_plus",
+      "category": "streak",
+      "text": "کمبو افسانه‌ای! پشت سر هم ترکوندی!"
+    },
+    {
+      "id": "math_praise_1",
+      "category": "praise_subject",
+      "text": "محاسبه‌گرِ تیزبین!"
+    },
+    {
+      "id": "math_praise_2",
+      "category": "praise_subject",
+      "text": "ذهن ریاضی‌ات فوق‌العاده کار می‌کنه!"
+    },
+    {
+      "id": "math_praise_3",
+      "category": "praise_subject",
+      "text": "کسر و عددها رو قشنگ بلدی!"
+    },
+    {
+      "id": "science_praise_1",
+      "category": "praise_subject",
+      "text": "دانشمندِ کنجکاو و کاوشگر!"
+    },
+    {
+      "id": "science_praise_2",
+      "category": "praise_subject",
+      "text": "عین یه پژوهشگر درست فکر کردی!"
+    },
+    {
+      "id": "science_praise_3",
+      "category": "praise_subject",
+      "text": "راز طبیعت و آزمایش رو خوب شناختی!"
+    },
+    {
+      "id": "persian_praise_1",
+      "category": "praise_subject",
+      "text": "ادیبِ خوش‌سخن و دقیق!"
+    },
+    {
+      "id": "persian_praise_2",
+      "category": "praise_subject",
+      "text": "واژه‌ها و مفهوم متن رو عالی فهمیدی!"
+    },
+    {
+      "id": "persian_praise_3",
+      "category": "praise_subject",
+      "text": "قلم و فهم ادبی‌ات بی‌نظیره!"
+    },
+    {
+      "id": "social_praise_1",
+      "category": "praise_subject",
+      "text": "جهانگرد و تاریخ‌دانِ باهوش!"
+    },
+    {
+      "id": "social_praise_2",
+      "category": "praise_subject",
+      "text": "ایران و جهان رو خوب می‌شناسی!"
+    },
+    {
+      "id": "social_praise_3",
+      "category": "praise_subject",
+      "text": "دقتت در مسائل اجتماعی عالیه!"
+    },
+    {
+      "id": "hedieha_praise_1",
+      "category": "praise_subject",
+      "text": "دل‌پاک، دانا و خوش‌فکر!"
+    },
+    {
+      "id": "hedieha_praise_2",
+      "category": "praise_subject",
+      "text": "پیام زیبای درس رو خیلی خوب گرفتی!"
+    },
+    {
+      "id": "hedieha_praise_3",
+      "category": "praise_subject",
+      "text": "آفرین به این دقت و ادب!"
+    },
+    {
+      "id": "art_praise_1",
+      "category": "praise_subject",
+      "text": "هنرمندِ خلاق و خوش‌سلیقه!"
+    },
+    {
+      "id": "art_praise_2",
+      "category": "praise_subject",
+      "text": "چشم هنرمندانه‌ات دقیق کار کرد!"
+    },
+    {
+      "id": "art_praise_3",
+      "category": "praise_subject",
+      "text": "رنگ و نقش رو فوق‌العاده تشخیص دادی!"
+    },
+    {
+      "id": "fix_01",
+      "category": "corrective_general",
+      "text": "اشکالی نداره قهرمان، الان یادش می‌گیریم!"
+    },
+    {
+      "id": "fix_02",
+      "category": "corrective_general",
+      "text": "نزدیک بود! بیا این نکته رو باهم مرور کنیم"
+    },
+    {
+      "id": "fix_03",
+      "category": "corrective_general",
+      "text": "هر اشتباه، یه پله برای یادگیری بهتره!"
+    },
+    {
+      "id": "fix_04",
+      "category": "corrective_general",
+      "text": "آفرین که تلاش کردی! حالا درستش رو ببین"
+    },
+    {
+      "id": "fix_05",
+      "category": "corrective_general",
+      "text": "یوزی کنارتِ تا این سؤال رو کامل یاد بگیری!"
+    },
+    {
+      "id": "math_fix_1",
+      "category": "corrective_subject",
+      "text": "راهنمایی اصلاحی: اول صورت و مخرج کسر یا جای ممیز اعشار رو دوباره با دقت بررسی کن و محاسبه رو مرحله‌به‌مرحله انجام بده."
+    },
+    {
+      "id": "math_fix_2",
+      "category": "corrective_subject",
+      "text": "راهنمایی اصلاحی: اگه عددها بزرگ بود، سؤال رو به بخش‌های کوچیک‌تر بشکن و آخرش پاسخت رو با منطق مسئله چک کن."
+    },
+    {
+      "id": "science_fix_1",
+      "category": "corrective_subject",
+      "text": "راهنمایی اصلاحی: به آزمایش کتاب و اتفاق‌های واقعی اطراف خودت فکر کن؛ علت و نتیجه همیشه با هم رابطه‌ی مستقیم دارن."
+    },
+    {
+      "id": "science_fix_2",
+      "category": "corrective_subject",
+      "text": "راهنمایی اصلاحی: یک بار دیگه مقایسه کن چه چیزی تغییر کرد و چه چیزهایی ثابت موندن."
+    },
+    {
+      "id": "persian_fix_1",
+      "category": "corrective_subject",
+      "text": "راهنمایی اصلاحی: جمله‌ی اصلی درس یا بیت شعر رو آرام در ذهنت بخون و به معنی کلمه‌های کلیدی دقت کن."
+    },
+    {
+      "id": "persian_fix_2",
+      "category": "corrective_subject",
+      "text": "راهنمایی اصلاحی: پیام اصلی داستان و نقش کلمه‌ها در جمله همیشه سرنخِ پاسخ درست هستند."
+    },
+    {
+      "id": "social_fix_1",
+      "category": "corrective_subject",
+      "text": "راهنمایی اصلاحی: نقشه ایران، موقعیت جغرافیایی یا ترتیب تاریخی رویداد رو در ذهنت مرور کن."
+    },
+    {
+      "id": "social_fix_2",
+      "category": "corrective_subject",
+      "text": "راهنمایی اصلاحی: به کلیدواژه‌ی سؤال (مکان، شغل، راه یا دوره‌ی تاریخی) بیشتر دقت کن."
+    },
+    {
+      "id": "hedieha_fix_1",
+      "category": "corrective_subject",
+      "text": "راهنمایی اصلاحی: به رفتار نیک و پیام اصلی داستان درس فکر کن؛ هدیه‌های آسمان همیشه راه مهربانی و درستی رو نشون می‌ده."
+    },
+    {
+      "id": "hedieha_fix_2",
+      "category": "corrective_subject",
+      "text": "راهنمایی اصلاحی: اسم شخصیت‌های داستان و آموزه‌ی اصلی اون رو یک‌بار دیگه در ذهنت زنده کن."
+    },
+    {
+      "id": "art_fix_1",
+      "category": "corrective_subject",
+      "text": "راهنمایی اصلاحی: ترکیب رنگ‌های اصلی و فرعی یا محور تقارن طرح رو دوباره در ذهنت تصور کن."
+    },
+    {
+      "id": "art_fix_2",
+      "category": "corrective_subject",
+      "text": "راهنمایی اصلاحی: به شکل، رنگ و جنس اثر هنری بیشتر توجه کن تا راحت‌تر تشخیصش بدی."
+    },
+    {
+      "id": "bonus_exercise",
+      "category": "bonus",
+      "text": "جایزه ویژه تمرین مال تو شد!"
+    },
+    {
+      "id": "bonus_combo_5",
+      "category": "bonus",
+      "text": "۵ امتیاز جایزه‌ی کمبو گرفتی!"
+    },
+    {
+      "id": "bonus_combo_10",
+      "category": "bonus",
+      "text": "۱۰ امتیاز جایزه‌ی کمبو گرفتی!"
+    },
+    {
+      "id": "bonus_combo_15",
+      "category": "bonus",
+      "text": "۱۵ امتیاز جایزه‌ی کمبو گرفتی!"
+    },
+    {
+      "id": "lesson_done_review",
+      "category": "celebration",
+      "text": "مرور عالی بود!"
+    },
+    {
+      "id": "lesson_done_master",
+      "category": "celebration",
+      "text": "شاهکار! درس و تمرین کامل شد!"
+    },
+    {
+      "id": "lesson_done_hero",
+      "category": "celebration",
+      "text": "آفرین قهرمان!"
+    },
+    {
+      "id": "quiz_end_perfect",
+      "category": "celebration",
+      "text": "نمره‌ی کامل! تو بی‌رقیبی!"
+    },
+    {
+      "id": "quiz_end_great",
+      "category": "celebration",
+      "text": "درخشش عالی! قهرمان آزمون!"
+    },
+    {
+      "id": "quiz_end_combo",
+      "category": "celebration",
+      "text": "آفرین به این کمبو عالی!"
+    },
+    {
+      "id": "quiz_end_good",
+      "category": "celebration",
+      "text": "خوب پیش رفتی! یوزی بهت افتخار می‌کنه"
+    },
+    {
+      "id": "quiz_end_retry",
+      "category": "celebration",
+      "text": "تلاش ارزشمندی بود! دوباره امتحان کن"
+    }
+  ]
+}

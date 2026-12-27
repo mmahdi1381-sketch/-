@@ -11,17 +11,9 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.example.R
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import java.io.File
 import java.util.Locale
 import java.util.UUID
 
@@ -32,14 +24,15 @@ val LocalYooziVoice = staticCompositionLocalOf<YooziVoiceManager?> { null }
 private const val TAG = "YooziVoiceManager"
 
 /**
- * Yoozi's 11-year-old boy voice & sound-effects engine powered by Firebase AI Logic
- * (`gemini-3.8-flash-tts` via `GenerativeBackend.googleAI()`, voice `Fenrir`, Persian `fa-IR`)
- * so natural Persian speech works identically inside both the Android Streaming Emulator and
- * every physical phone!
+ * Yoozi's offline voice & sound-effects engine powered by bundled audio clips inside
+ * `app/src/main/assets/yoozi_voice/` (indexed by [YooziAudioCatalog]) plus joyful
+ * bundled marimba/bell cues (`res/raw/sfx_yoozi_*.ogg`).
  *
- * Also plays bundled joyful marimba/bell cues (`res/raw/sfx_yoozi_*.ogg`) via MediaPlayer,
- * caches synthesized voice clips on disk for instant replay, ducks background music ONLY
- * while audio speech is actively playing, and surfaces genuine errors cleanly without hiding them.
+ * Works 100% offline without any network, Firebase, or API calls — eliminating HTTP 403
+ * regional blocks. Plays multi-part feedback clips sequentially via [MediaPlayer], ducks
+ * background music ONLY while audio speech is actively playing, and gracefully falls back
+ * to device-local Persian TTS (when available) or silent caption + SFX when a clip is not
+ * bundled yet.
  */
 class YooziVoiceManager(
     context: Context,
@@ -59,17 +52,16 @@ class YooziVoiceManager(
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val geminiTts = GeminiTtsClient(appContext)
+    private val audioCatalog = YooziAudioCatalog(appContext)
 
     private var tts: TextToSpeech? = null
     private var ttsReady: Boolean = false
     private var soundEnabled: Boolean = true
     private var welcomePlayedThisSession: Boolean = false
-    private var currentJob: Job? = null
     private var voicePlayer: MediaPlayer? = null
     private var fallbackDismissRunnable: Runnable? = null
     private var isActualAudioSpeaking: Boolean = false
+    private val pendingAssetQueue = ArrayDeque<String>()
 
     private val activeSfxPlayers = mutableSetOf<MediaPlayer>()
 
@@ -88,11 +80,11 @@ class YooziVoiceManager(
     private val _hasPersianVoice = MutableStateFlow(true)
     val hasPersianVoice: StateFlow<Boolean> = _hasPersianVoice.asStateFlow()
 
-    private val _usingCloudVoice = MutableStateFlow(true)
+    private val _usingCloudVoice = MutableStateFlow(false)
     val usingCloudVoice: StateFlow<Boolean> = _usingCloudVoice.asStateFlow()
 
     init {
-        // Initialize local TTS quietly as an optional offline fallback if device supports Persian
+        // Initialize local TTS quietly as an optional offline fallback when a clip isn't bundled yet
         runCatching {
             tts = TextToSpeech(appContext, this)
         }
@@ -233,7 +225,11 @@ class YooziVoiceManager(
         } else {
             WELCOME_SCRIPT
         }
-        speak(greeting, sfx = null)
+        val paths = audioCatalog.resolveAssetPaths(
+            texts = listOf(greeting),
+            fallbackClipId = YooziAudioCatalog.CLIP_WELCOME_MAIN
+        )
+        presentOfflineSpeech(subtitle = greeting, assetPaths = paths)
     }
 
     fun speakLessonIntro(lessonTitle: String, summary: String? = null) {
@@ -245,24 +241,31 @@ class YooziVoiceManager(
         } else {
             "به $cleanTitle خوش اومدی! بیا با هم این درس قشنگ رو یاد بگیریم و بعدش تمرینش رو حل کنیم!"
         }
-        speak(text, sfx = null)
+        val paths = audioCatalog.resolveAssetPaths(
+            texts = listOf(text),
+            fallbackClipId = YooziAudioCatalog.CLIP_LESSON_INTRO_GENERIC
+        )
+        presentOfflineSpeech(subtitle = text, assetPaths = paths)
     }
 
     fun speakHint(hint: String) {
         if (!soundEnabled) return
+        playSfx(YooziSfx.LESSON)
         val text = "راهنمایی یوزی: ${cleanForSpeech(hint)}"
-        speak(text, sfx = YooziSfx.LESSON)
+        val paths = audioCatalog.resolveAssetPaths(
+            texts = listOf(hint),
+            fallbackClipId = YooziAudioCatalog.CLIP_HINT_GENERIC
+        )
+        presentOfflineSpeech(subtitle = text, assetPaths = paths)
     }
 
     fun speakPositiveFeedback(headline: String, subtitle: String? = null, bonusText: String? = null) {
         if (!soundEnabled) return
         playSfx(YooziSfx.CORRECT)
-        val parts = listOfNotNull(
-            cleanForSpeech(headline),
-            subtitle?.let(::cleanForSpeech),
-            bonusText?.let(::cleanForSpeech)
-        )
-        speak(parts.joinToString(" "), sfx = null)
+        val rawParts = listOfNotNull(headline, subtitle, bonusText)
+        val display = rawParts.map(::cleanForSpeech).filter { it.isNotBlank() }.joinToString(" ")
+        val paths = audioCatalog.resolveAssetPaths(texts = rawParts)
+        presentOfflineSpeech(subtitle = display, assetPaths = paths)
     }
 
     fun speakCorrectiveFeedback(
@@ -272,7 +275,7 @@ class YooziVoiceManager(
     ) {
         if (!soundEnabled) return
         playSfx(YooziSfx.WRONG)
-        val parts = buildList {
+        val displayParts = buildList {
             add(cleanForSpeech(headline))
             if (!correctAnswer.isNullOrBlank()) {
                 add("پاسخ درست: ${cleanForSpeech(correctAnswer)}.")
@@ -281,13 +284,17 @@ class YooziVoiceManager(
                 add(cleanForSpeech(tip))
             }
         }
-        speak(parts.joinToString(" "), sfx = null)
+        val clipCandidates = listOfNotNull(headline, tip)
+        val paths = audioCatalog.resolveAssetPaths(texts = clipCandidates)
+        presentOfflineSpeech(subtitle = displayParts.joinToString(" "), assetPaths = paths)
     }
 
     fun speakCelebration(title: String, message: String) {
         if (!soundEnabled) return
         playSfx(YooziSfx.WELCOME)
-        speak("${cleanForSpeech(title)} ${cleanForSpeech(message)}", sfx = null)
+        val display = "${cleanForSpeech(title)} ${cleanForSpeech(message)}".trim()
+        val paths = audioCatalog.resolveAssetPaths(texts = listOf(title, message))
+        presentOfflineSpeech(subtitle = display, assetPaths = paths)
     }
 
     fun speak(text: String, sfx: YooziSfx? = null) {
@@ -295,94 +302,93 @@ class YooziVoiceManager(
         val cleaned = cleanForSpeech(text)
         if (cleaned.isBlank()) return
         if (sfx != null) playSfx(sfx)
+        val paths = audioCatalog.resolveAssetPaths(texts = listOf(text))
+        presentOfflineSpeech(subtitle = cleaned, assetPaths = paths)
+    }
 
-        cancelActiveSpeechOnly()
-        _voiceError.value = null
-        _currentSubtitle.value = cleaned
-        _isGenerating.value = true
-        _isSpeaking.value = true
-        _usingCloudVoice.value = true
-        _hasPersianVoice.value = true
+    private fun presentOfflineSpeech(subtitle: String, assetPaths: List<String>) {
+        val cleaned = cleanForSpeech(subtitle)
+        if (cleaned.isBlank()) return
 
-        currentJob = scope.launch {
-            try {
-                when (val result = geminiTts.synthesize(cleaned)) {
-                    is GeminiTtsResult.Success -> {
-                        _isGenerating.value = false
-                        _voiceError.value = null
-                        playVoiceFile(result.audioFile)
-                    }
-                    is GeminiTtsResult.Error -> {
-                        _isGenerating.value = false
-                        _voiceError.value = result.message
-                        Log.e(TAG, "Cloud TTS error: ${result.message}", result.cause)
-                        // If device happens to have an offline Persian voice pack, use it; otherwise keep error visible briefly.
-                        if (ttsReady) {
-                            _usingCloudVoice.value = false
-                            speakLocalFallback(cleaned)
-                        } else {
-                            _hasPersianVoice.value = false
-                            setActualSpeakingDucking(false)
-                            scheduleSubtitleDismiss(durationMs = 12_000L)
-                        }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _isGenerating.value = false
-                _voiceError.value = e.localizedMessage ?: "خطا در پخش صدای یوزی"
+        mainHandler.post {
+            cancelActiveSpeechOnly()
+            _voiceError.value = null
+            _isGenerating.value = false
+            _usingCloudVoice.value = false
+            _hasPersianVoice.value = audioCatalog.hasAnyBundledClips() || ttsReady
+            _currentSubtitle.value = cleaned
+
+            if (assetPaths.isNotEmpty()) {
+                pendingAssetQueue.addAll(assetPaths)
+                _isSpeaking.value = true
+                playNextQueuedAsset()
+            } else if (ttsReady) {
+                speakLocalFallback(cleaned)
+            } else {
+                // Bundled audio clips not generated yet (or unmapped dynamic caption):
+                // play SFX (already triggered) and display the subtitle cleanly with zero errors.
                 setActualSpeakingDucking(false)
-                scheduleSubtitleDismiss(durationMs = 5000L)
+                _isSpeaking.value = true
+                scheduleSubtitleDismiss(durationMs = (cleaned.length * 75L).coerceIn(3000L, 12_000L))
             }
         }
     }
 
-    private fun playVoiceFile(file: File) {
+    private fun playNextQueuedAsset() {
+        val nextAssetPath = pendingAssetQueue.removeFirstOrNull()
+        if (nextAssetPath == null) {
+            releaseVoicePlayer()
+            setActualSpeakingDucking(false)
+            _isSpeaking.value = false
+            _currentSubtitle.value = null
+            return
+        }
+
         releaseVoicePlayer()
         try {
-            val player = MediaPlayer().apply {
-                setAudioAttributes(
+            val afd = appContext.assets.openFd(nextAssetPath)
+            val player = MediaPlayer()
+            try {
+                player.setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
-                setDataSource(file.absolutePath)
-                setVolume(1.0f, 1.0f)
-                setOnCompletionListener { mp ->
+                player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                afd.close()
+                player.setVolume(1.0f, 1.0f)
+                player.setOnCompletionListener { mp ->
                     if (voicePlayer === mp) {
                         releaseVoicePlayer()
+                        playNextQueuedAsset()
                     } else {
                         runCatching { mp.release() }
                     }
-                    setActualSpeakingDucking(false)
-                    _isSpeaking.value = false
-                    _currentSubtitle.value = null
                 }
-                setOnErrorListener { mp, what, extra ->
-                    Log.e(TAG, "MediaPlayer voice error: what=$what extra=$extra file=${file.name}")
+                player.setOnErrorListener { mp, what, extra ->
+                    Log.w(TAG, "MediaPlayer offline clip error: what=$what extra=$extra asset=$nextAssetPath")
                     if (voicePlayer === mp) {
                         releaseVoicePlayer()
+                        playNextQueuedAsset()
                     } else {
                         runCatching { mp.release() }
                     }
-                    setActualSpeakingDucking(false)
-                    _voiceError.value = "پخش فایل صوتی یوزی با خطا مواجه شد."
-                    scheduleSubtitleDismiss(durationMs = 4000L)
                     true
                 }
-                prepare()
+                player.prepare()
+            } catch (e: Exception) {
+                runCatching { afd.close() }
+                runCatching { player.release() }
+                throw e
             }
             voicePlayer = player
             _isSpeaking.value = true
             setActualSpeakingDucking(true)
             player.start()
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to play voice file ${file.name}", e)
-            setActualSpeakingDucking(false)
-            _voiceError.value = "خطا در اجرای فایل صوتی یوزی."
-            scheduleSubtitleDismiss(durationMs = 4000L)
+            Log.w(TAG, "Failed to play bundled clip $nextAssetPath", e)
+            playNextQueuedAsset()
         }
     }
 
@@ -447,8 +453,7 @@ class YooziVoiceManager(
     }
 
     private fun cancelActiveSpeechOnly() {
-        currentJob?.cancel()
-        currentJob = null
+        pendingAssetQueue.clear()
         cancelFallbackTimer()
         releaseVoicePlayer()
         runCatching { tts?.stop() }
@@ -472,7 +477,6 @@ class YooziVoiceManager(
 
     fun release() {
         stop()
-        scope.cancel()
         runCatching { tts?.shutdown() }
         tts = null
     }

@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""
+Generate bundled offline Persian voice clips for Yoozi using Gemini 3.8 Flash TTS (voice: Fenrir).
+
+Requirements:
+  - Python 3.9+ (uses only stdlib; no pip packages needed)
+  - GEMINI_API_KEY set in environment (never hardcode API keys!)
+  - Optional: ffmpeg installed to compress WAV -> compact OGG Opus (28 kbps mono)
+
+Usage:
+  export GEMINI_API_KEY="YOUR_KEY"
+  python3 tools/yoozi_voice/generate_yoozi_voice.py
+
+Options:
+  --manifest PATH   Path to manifest JSON (default: tools/yoozi_voice/yoozi_voice_manifest.json)
+  --output DIR      Output directory (default: app/src/main/assets/yoozi_voice)
+  --only id1,id2    Generate only specific clip IDs
+  --format ogg|wav  Output format (default: ogg if ffmpeg is installed, otherwise wav)
+  --overwrite       Regenerate files even if they already exist
+  --delay SEC       Delay between API calls (default: 1.0)
+  --dry-run         List clips without calling the API
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+
+def is_riff_wav(data: bytes) -> bool:
+    return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE"
+
+
+def parse_wav_pcm(data: bytes) -> tuple[int, int, int, bytes] | None:
+    if not is_riff_wav(data):
+        return None
+    offset = 12
+    sample_rate = 24000
+    channels = 1
+    bits = 16
+    while offset + 8 <= len(data):
+        chunk_id = data[offset : offset + 4]
+        chunk_size = struct.unpack_from("<I", data, offset + 4)[0]
+        body_start = offset + 8
+        if body_start > len(data):
+            return None
+        if chunk_id == b"fmt " and body_start + 16 <= len(data):
+            channels = max(1, struct.unpack_from("<H", data, body_start + 2)[0])
+            sample_rate = max(8000, struct.unpack_from("<I", data, body_start + 4)[0])
+            bits = max(8, struct.unpack_from("<H", data, body_start + 14)[0])
+        elif chunk_id == b"data":
+            safe_len = min(chunk_size, len(data) - body_start)
+            return sample_rate, channels, bits, data[body_start : body_start + safe_len]
+        padded = chunk_size + (chunk_size % 2)
+        offset = body_start + padded
+    return None
+
+
+def wrap_pcm_as_wav(pcm_bytes: bytes, sample_rate: int = 24000, channels: int = 1, bits: int = 16) -> bytes:
+    byte_rate = sample_rate * channels * bits // 8
+    block_align = channels * bits // 8
+    data_size = len(pcm_bytes)
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF",
+        36 + data_size,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        channels,
+        sample_rate,
+        byte_rate,
+        block_align,
+        bits,
+        b"data",
+        data_size,
+    )
+    return header + pcm_bytes
+
+
+def merge_audio_parts_to_wav(raw_parts: list[bytes], mime_type: str) -> bytes:
+    if len(raw_parts) == 1 and is_riff_wav(raw_parts[0]):
+        return raw_parts[0]
+
+    if len(raw_parts) > 1 and all(is_riff_wav(part) for part in raw_parts):
+        parsed = [parse_wav_pcm(part) for part in raw_parts]
+        valid = [item for item in parsed if item is not None]
+        if valid:
+            sample_rate, channels, bits, _ = valid[0]
+            merged_pcm = b"".join(item[3] for item in valid)
+            if merged_pcm:
+                return wrap_pcm_as_wav(merged_pcm, sample_rate=sample_rate, channels=channels, bits=bits)
+        return raw_parts[0]
+
+    merged = b"".join(raw_parts)
+    if is_riff_wav(merged):
+        return merged
+
+    sample_rate = 24000
+    if "rate=" in mime_type:
+        try:
+            sample_rate = int(mime_type.split("rate=")[1].split(";")[0].strip())
+        except ValueError:
+            sample_rate = 24000
+    return wrap_pcm_as_wav(merged, sample_rate=sample_rate)
+
+
+def redact_secret(text: str, api_key: str) -> str:
+    if api_key and api_key in text:
+        return text.replace(api_key, "***")
+    return text
+
+
+def should_retry_without_speech_metadata(http_code: int, err_body: str) -> bool:
+    if http_code != 400:
+        return False
+    lower = err_body.lower()
+    return any(
+        token in lower
+        for token in ("speechmetadata", "speech_metadata", "unknown name", "invalid json payload")
+    )
+
+
+def send_tts_request(
+    api_key: str,
+    model: str,
+    voice: str,
+    language_code: str,
+    style: str | None,
+    text: str,
+) -> dict:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    part: dict = {"text": text}
+    if style:
+        part["speechMetadata"] = {"style": style}
+
+    payload = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [part],
+            }
+        ],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {
+                "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}},
+                "languageCode": language_code,
+            },
+        },
+    }
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "Content-Type": "application/json; charset=utf-8",
+            "x-goog-api-key": api_key,
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def synthesize_clip(
+    api_key: str,
+    model: str,
+    voice: str,
+    language_code: str,
+    style: str,
+    text: str,
+) -> tuple[list[bytes], str]:
+    try:
+        body = send_tts_request(api_key, model, voice, language_code, style, text)
+    except urllib.error.HTTPError as e:
+        err_body = redact_secret(e.read().decode("utf-8", errors="replace")[:400], api_key)
+        if should_retry_without_speech_metadata(e.code, err_body):
+            print("         INFO Retrying once without speechMetadata...", flush=True)
+            try:
+                body = send_tts_request(api_key, model, voice, language_code, None, text)
+            except urllib.error.HTTPError as retry_err:
+                retry_body = redact_secret(retry_err.read().decode("utf-8", errors="replace")[:400], api_key)
+                raise RuntimeError(f"HTTP {retry_err.code}: {retry_body}") from retry_err
+        else:
+            raise RuntimeError(f"HTTP {e.code}: {err_body}") from e
+
+    candidates = body.get("candidates") or []
+    parts = (((candidates[0] if candidates else {}).get("content") or {}).get("parts")) or []
+    audio_parts = [p["inlineData"] for p in parts if "inlineData" in p and p["inlineData"].get("data")]
+    if not audio_parts:
+        raise RuntimeError(f"No inlineData audio returned for text: {text[:40]!r}")
+
+    mime_type = str(audio_parts[0].get("mimeType") or "audio/wav").lower()
+    raw_parts = [base64.b64decode(p["data"]) for p in audio_parts]
+    return raw_parts, mime_type
+
+
+def convert_to_ogg_opus(wav_bytes: bytes, dest: Path) -> None:
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        tmp.write(wav_bytes)
+        tmp_path = Path(tmp.name)
+    try:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-i",
+                str(tmp_path),
+                "-ac",
+                "1",
+                "-c:a",
+                "libopus",
+                "-b:a",
+                "28k",
+                "-vbr",
+                "on",
+                "-application",
+                "voip",
+                str(dest),
+            ],
+            check=True,
+        )
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Generate offline Yoozi voice assets.")
+    parser.add_argument("--manifest", default="tools/yoozi_voice/yoozi_voice_manifest.json")
+    parser.add_argument("--output", default="")
+    parser.add_argument("--only", default="", help="Comma-separated clip IDs to generate")
+    parser.add_argument("--format", choices=["auto", "ogg", "wav"], default="auto")
+    parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--delay", type=float, default=1.0)
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+
+    manifest_path = Path(args.manifest)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    model = manifest["model"]
+    voice = manifest["voice"]
+    language_code = manifest["language_code"]
+    style = manifest["style"]
+    output_dir = Path(args.output or manifest["output_dir"])
+    clips = manifest["clips"]
+
+    if args.only.strip():
+        allowed = {x.strip() for x in args.only.split(",") if x.strip()}
+        clips = [c for c in clips if c["id"] in allowed]
+        if not clips:
+            print(f"Error: No clips matched --only={args.only!r}", file=sys.stderr)
+            return 2
+
+    has_ffmpeg = shutil.which("ffmpeg") is not None
+    fmt = "ogg" if (args.format == "ogg" or (args.format == "auto" and has_ffmpeg)) else "wav"
+    if fmt == "ogg" and not has_ffmpeg:
+        print("Error: --format ogg requires ffmpeg in PATH.", file=sys.stderr)
+        return 2
+
+    print(
+        f"Manifest: {manifest_path} ({len(clips)} clips) | "
+        f"Model: {model} | Voice: {voice} | Lang: {language_code} | Format: {fmt}"
+    )
+    if args.dry_run:
+        for c in clips:
+            print(f"  - {c['id']}.{fmt}: {c['text']}")
+        return 0
+
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        print("Error: GEMINI_API_KEY environment variable is not set.", file=sys.stderr)
+        return 2
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    generated = 0
+    skipped = 0
+    failed: list[str] = []
+
+    for idx, clip in enumerate(clips, start=1):
+        cid = clip["id"]
+        text = clip["text"].strip()
+        dest = output_dir / f"{cid}.{fmt}"
+        if dest.exists() and dest.stat().st_size > 200 and not args.overwrite:
+            print(f"[{idx}/{len(clips)}] SKIP {dest.name} (already exists)")
+            skipped += 1
+            continue
+
+        print(f"[{idx}/{len(clips)}] GEN  {dest.name} ...", flush=True)
+        try:
+            raw_parts, mime_type = synthesize_clip(api_key, model, voice, language_code, style, text)
+            wav_bytes = merge_audio_parts_to_wav(raw_parts, mime_type)
+            if fmt == "ogg":
+                convert_to_ogg_opus(wav_bytes, dest)
+            else:
+                dest.write_bytes(wav_bytes)
+            print(f"         OK   ({dest.stat().st_size // 1024} KB)")
+            generated += 1
+        except Exception as exc:
+            print(f"         FAIL {cid}: {redact_secret(str(exc), api_key)}", file=sys.stderr)
+            failed.append(cid)
+
+        if idx < len(clips) and args.delay > 0:
+            time.sleep(args.delay)
+
+    print(f"\nDone. generated={generated}, skipped={skipped}, failed={len(failed)}")
+    if failed:
+        print("Failed IDs:", ", ".join(failed), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

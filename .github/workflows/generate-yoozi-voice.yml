@@ -1,0 +1,103 @@
+name: Generate Yoozi Voice
+
+on:
+  workflow_dispatch:
+    inputs:
+      clip_id:
+        description: 'Single clip ID from yoozi_voice_manifest.json (sample test only)'
+        required: false
+        default: 'yoozi_welcome_main'
+        type: string
+      output_format:
+        description: 'Audio output format for the sample clip'
+        required: false
+        default: 'ogg'
+        type: choice
+        options:
+          - ogg
+          - wav
+
+permissions:
+  contents: read
+
+jobs:
+  generate-sample:
+    name: Generate single Fenrir Persian sample
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Validate sample clip input
+        env:
+          CLIP_ID: ${{ inputs.clip_id }}
+          OUTPUT_FORMAT: ${{ inputs.output_format }}
+        run: |
+          if [[ ! "$CLIP_ID" =~ ^[a-z0-9_]+$ ]]; then
+            echo "Error: Provide exactly one valid clip ID (letters, digits, underscores only)." >&2
+            exit 2
+          fi
+          if [[ "$OUTPUT_FORMAT" != "ogg" && "$OUTPUT_FORMAT" != "wav" ]]; then
+            echo "Error: output_format must be 'ogg' or 'wav'." >&2
+            exit 2
+          fi
+
+      - name: Install ffmpeg for OGG Opus encoding
+        if: ${{ inputs.output_format == 'ogg' }}
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+
+      - name: Verify GEMINI_API_KEY secret is set
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "Error: GitHub repository secret GEMINI_API_KEY is not configured." >&2
+            exit 2
+          fi
+          echo "GEMINI_API_KEY secret is present."
+
+      - name: Validate script and selected sample clip (dry-run)
+        env:
+          CLIP_ID: ${{ inputs.clip_id }}
+          OUTPUT_FORMAT: ${{ inputs.output_format }}
+        run: |
+          python3 -m py_compile tools/yoozi_voice/generate_yoozi_voice.py
+          python3 tools/yoozi_voice/generate_yoozi_voice.py \
+            --only "$CLIP_ID" \
+            --format "$OUTPUT_FORMAT" \
+            --dry-run
+
+      - name: Generate single sample voice clip
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CLIP_ID: ${{ inputs.clip_id }}
+          OUTPUT_FORMAT: ${{ inputs.output_format }}
+        run: |
+          OUT_DIR="artifacts/yoozi_voice_sample"
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR"
+          python3 tools/yoozi_voice/generate_yoozi_voice.py \
+            --only "$CLIP_ID" \
+            --format "$OUTPUT_FORMAT" \
+            --output "$OUT_DIR" \
+            --overwrite
+          test -s "$OUT_DIR/${CLIP_ID}.${OUTPUT_FORMAT}"
+          ls -lh "$OUT_DIR"
+
+      - name: Upload sample audio artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yoozi-Voice-Sample
+          path: artifacts/yoozi_voice_sample/*
+          if-no-files-found: error
+          retention-days: 14
