@@ -3,27 +3,43 @@ name: Generate Yoozi Voice
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'Generation mode: all 63 clips or a single clip'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - single
       clip_id:
-        description: 'Single clip ID from yoozi_voice_manifest.json (sample test only)'
+        description: 'Single clip ID (used only when mode is single)'
         required: false
         default: 'yoozi_welcome_main'
         type: string
-      output_format:
-        description: 'Audio output format for the sample clip'
+      overwrite:
+        description: 'Regenerate files even if a valid .ogg already exists in assets/yoozi_voice/'
         required: false
-        default: 'ogg'
-        type: choice
-        options:
-          - ogg
-          - wav
+        default: false
+        type: boolean
+      delay_seconds:
+        description: 'Delay between API requests in seconds (helps avoid rate limits)'
+        required: false
+        default: '1.5'
+        type: string
+      commit_to_repo:
+        description: 'Commit verified .ogg files directly to this branch with [skip ci] (does not trigger APK build)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  generate-sample:
-    name: Generate single Fenrir Persian sample
+  generate-voice:
+    name: Generate Yoozi Persian OGG voice assets (Fenrir)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -34,22 +50,26 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Validate sample clip input
+      - name: Validate workflow inputs
         env:
+          MODE: ${{ inputs.mode }}
           CLIP_ID: ${{ inputs.clip_id }}
-          OUTPUT_FORMAT: ${{ inputs.output_format }}
+          DELAY_SECONDS: ${{ inputs.delay_seconds }}
         run: |
-          if [[ ! "$CLIP_ID" =~ ^[a-z0-9_]+$ ]]; then
-            echo "Error: Provide exactly one valid clip ID (letters, digits, underscores only)." >&2
+          if [[ "$MODE" != "all" && "$MODE" != "single" ]]; then
+            echo "Error: mode must be 'all' or 'single'." >&2
             exit 2
           fi
-          if [[ "$OUTPUT_FORMAT" != "ogg" && "$OUTPUT_FORMAT" != "wav" ]]; then
-            echo "Error: output_format must be 'ogg' or 'wav'." >&2
+          if [[ "$MODE" == "single" && ! "$CLIP_ID" =~ ^[a-z0-9_]+$ ]]; then
+            echo "Error: Provide exactly one valid clip ID when mode is single." >&2
+            exit 2
+          fi
+          if [[ ! "$DELAY_SECONDS" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "Error: delay_seconds must be a non-negative number." >&2
             exit 2
           fi
 
       - name: Install ffmpeg for OGG Opus encoding
-        if: ${{ inputs.output_format == 'ogg' }}
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then
             sudo apt-get update -qq
@@ -66,38 +86,87 @@ jobs:
           fi
           echo "GEMINI_API_KEY secret is present."
 
-      - name: Validate script and selected sample clip (dry-run)
+      - name: Validate script and manifest alignment
         env:
+          MODE: ${{ inputs.mode }}
           CLIP_ID: ${{ inputs.clip_id }}
-          OUTPUT_FORMAT: ${{ inputs.output_format }}
         run: |
           python3 -m py_compile tools/yoozi_voice/generate_yoozi_voice.py
-          python3 tools/yoozi_voice/generate_yoozi_voice.py \
-            --only "$CLIP_ID" \
-            --format "$OUTPUT_FORMAT" \
-            --dry-run
+          python3 - <<'PY'
+          import json, re
+          manifest = json.load(open('tools/yoozi_voice/yoozi_voice_manifest.json', encoding='utf-8'))
+          kt = open('app/src/main/java/com/example/audio/YooziAudioCatalog.kt', encoding='utf-8').read()
+          m_map = {c['id']: c['text'] for c in manifest['clips']}
+          const_map = dict(re.findall(r'const val (CLIP_[A-Z_]+)\s*=\s*"([a-z0-9_]+)"', kt))
+          pairs = re.findall(r'(?:(CLIP_[A-Z_]+)|"([a-z0-9_]+)")\s+to\s+"([^"]+)"', kt)
+          kt_map = {const_map[c] if c else lit: txt for c, lit, txt in pairs}
+          missing = sorted(set(m_map) - set(kt_map))
+          diffs = [k for k in m_map if k in kt_map and m_map[k] != kt_map[k]]
+          assert not missing and not diffs, f"Manifest/catalog mismatch: missing={missing}, diffs={diffs}"
+          print(f"Manifest and YooziAudioCatalog aligned: {len(m_map)} clips | Model={manifest['model']} | Voice={manifest['voice']} | Lang={manifest['language_code']}")
+          PY
+          if [ "$MODE" = "single" ]; then
+            python3 tools/yoozi_voice/generate_yoozi_voice.py --only "$CLIP_ID" --format ogg --dry-run
+          else
+            python3 tools/yoozi_voice/generate_yoozi_voice.py --format ogg --dry-run | head -n 10
+          fi
 
-      - name: Generate single sample voice clip
+      - name: Generate OGG voice clips into app/src/main/assets/yoozi_voice
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MODE: ${{ inputs.mode }}
           CLIP_ID: ${{ inputs.clip_id }}
-          OUTPUT_FORMAT: ${{ inputs.output_format }}
+          OVERWRITE: ${{ inputs.overwrite }}
+          DELAY_SECONDS: ${{ inputs.delay_seconds }}
         run: |
-          OUT_DIR="artifacts/yoozi_voice_sample"
-          rm -rf "$OUT_DIR"
-          mkdir -p "$OUT_DIR"
-          python3 tools/yoozi_voice/generate_yoozi_voice.py \
-            --only "$CLIP_ID" \
-            --format "$OUTPUT_FORMAT" \
-            --output "$OUT_DIR" \
-            --overwrite
-          test -s "$OUT_DIR/${CLIP_ID}.${OUTPUT_FORMAT}"
-          ls -lh "$OUT_DIR"
+          ARGS=(
+            "--format" "ogg"
+            "--output" "app/src/main/assets/yoozi_voice"
+            "--delay" "$DELAY_SECONDS"
+          )
+          if [ "$MODE" = "single" ]; then
+            ARGS+=("--only" "$CLIP_ID")
+          fi
+          if [ "$OVERWRITE" = "true" ]; then
+            ARGS+=("--overwrite")
+          fi
+          python3 tools/yoozi_voice/generate_yoozi_voice.py "${ARGS[@]}"
 
-      - name: Upload sample audio artifact
+      - name: Verify completeness and integrity of generated OGG files
+        env:
+          MODE: ${{ inputs.mode }}
+          CLIP_ID: ${{ inputs.clip_id }}
+        run: |
+          ARGS=(
+            "--format" "ogg"
+            "--output" "app/src/main/assets/yoozi_voice"
+            "--verify-only"
+          )
+          if [ "$MODE" = "single" ]; then
+            ARGS+=("--only" "$CLIP_ID")
+          fi
+          python3 tools/yoozi_voice/generate_yoozi_voice.py "${ARGS[@]}"
+          ls -1 app/src/main/assets/yoozi_voice/*.ogg | wc -l | xargs -I{} echo "Total .ogg files in assets/yoozi_voice: {}"
+
+      - name: Upload generated OGG audio artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Yoozi-Voice-Sample
-          path: artifacts/yoozi_voice_sample/*
-          if-no-files-found: error
-          retention-days: 14
+          name: Yoozi-Voice-OGG-Assets
+          path: app/src/main/assets/yoozi_voice/*.ogg
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Commit verified OGG files to repository (skip APK build)
+        if: ${{ inputs.commit_to_repo == true }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/assets/yoozi_voice/*.ogg
+          if git diff --cached --quiet; then
+            echo "No new or updated .ogg files to commit."
+          else
+            COUNT=$(git diff --cached --name-only | wc -l | tr -d ' ')
+            git commit -m "Add ${COUNT} offline Yoozi Fenrir OGG voice clips [skip ci]"
+            git push
+          fi

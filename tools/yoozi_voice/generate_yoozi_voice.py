@@ -175,6 +175,42 @@ def send_tts_request(
         return json.loads(resp.read().decode("utf-8"))
 
 
+RETRYABLE_HTTP_CODES = {429, 500, 502, 503, 504}
+
+
+def verify_output_file(path: Path, fmt: str) -> tuple[bool, str]:
+    if not path.exists():
+        return False, "missing"
+    size = path.stat().st_size
+    if size <= 200:
+        return False, f"too small ({size} B)"
+    header = path.read_bytes()[:12]
+    if fmt == "ogg":
+        if len(header) < 4 or header[:4] != b"OggS":
+            return False, "invalid OGG header"
+    elif fmt == "wav":
+        if not is_riff_wav(header):
+            return False, "invalid WAV header"
+    return True, f"{size} B"
+
+
+def verify_manifest_outputs(clips: list[dict], output_dir: Path, fmt: str) -> tuple[int, list[str]]:
+    invalid: list[str] = []
+    total_bytes = 0
+    for clip in clips:
+        cid = clip["id"]
+        dest = output_dir / f"{cid}.{fmt}"
+        ok, detail = verify_output_file(dest, fmt)
+        if not ok:
+            invalid.append(f"{dest.name} ({detail})")
+        else:
+            total_bytes += dest.stat().st_size
+    total_mb = total_bytes / (1024 * 1024)
+    valid_count = len(clips) - len(invalid)
+    print(f"Verification: {valid_count}/{len(clips)} valid .{fmt} files | Total size: {total_mb:.2f} MB")
+    return total_bytes, invalid
+
+
 def synthesize_clip(
     api_key: str,
     model: str,
@@ -182,20 +218,51 @@ def synthesize_clip(
     language_code: str,
     style: str,
     text: str,
+    max_attempts: int = 3,
 ) -> tuple[list[bytes], str]:
-    try:
-        body = send_tts_request(api_key, model, voice, language_code, style, text)
-    except urllib.error.HTTPError as e:
-        err_body = redact_secret(e.read().decode("utf-8", errors="replace")[:400], api_key)
-        if should_retry_without_speech_metadata(e.code, err_body):
-            print("         INFO Retrying once without speechMetadata...", flush=True)
-            try:
-                body = send_tts_request(api_key, model, voice, language_code, None, text)
-            except urllib.error.HTTPError as retry_err:
-                retry_body = redact_secret(retry_err.read().decode("utf-8", errors="replace")[:400], api_key)
-                raise RuntimeError(f"HTTP {retry_err.code}: {retry_body}") from retry_err
-        else:
-            raise RuntimeError(f"HTTP {e.code}: {err_body}") from e
+    body: dict | None = None
+    last_error: Exception | None = None
+
+    for attempt in range(1, max_attempts + 1):
+        try:
+            body = send_tts_request(api_key, model, voice, language_code, style, text)
+            break
+        except urllib.error.HTTPError as e:
+            err_body = redact_secret(e.read().decode("utf-8", errors="replace")[:400], api_key)
+            if should_retry_without_speech_metadata(e.code, err_body):
+                print("         INFO Retrying once without speechMetadata...", flush=True)
+                try:
+                    body = send_tts_request(api_key, model, voice, language_code, None, text)
+                    break
+                except urllib.error.HTTPError as retry_err:
+                    retry_body = redact_secret(retry_err.read().decode("utf-8", errors="replace")[:400], api_key)
+                    if retry_err.code in RETRYABLE_HTTP_CODES and attempt < max_attempts:
+                        wait_s = 3 * attempt
+                        print(f"         WARN HTTP {retry_err.code}; waiting {wait_s}s (attempt {attempt}/{max_attempts})", flush=True)
+                        time.sleep(wait_s)
+                        last_error = RuntimeError(f"HTTP {retry_err.code}: {retry_body}")
+                        continue
+                    raise RuntimeError(f"HTTP {retry_err.code}: {retry_body}") from retry_err
+            elif e.code in RETRYABLE_HTTP_CODES and attempt < max_attempts:
+                wait_s = 3 * attempt
+                print(f"         WARN HTTP {e.code}; waiting {wait_s}s (attempt {attempt}/{max_attempts})", flush=True)
+                time.sleep(wait_s)
+                last_error = RuntimeError(f"HTTP {e.code}: {err_body}")
+                continue
+            else:
+                raise RuntimeError(f"HTTP {e.code}: {err_body}") from e
+        except (urllib.error.URLError, TimeoutError) as e:
+            msg = redact_secret(str(e), api_key)
+            if attempt < max_attempts:
+                wait_s = 3 * attempt
+                print(f"         WARN Network error; waiting {wait_s}s (attempt {attempt}/{max_attempts})", flush=True)
+                time.sleep(wait_s)
+                last_error = RuntimeError(f"Network error: {msg}")
+                continue
+            raise RuntimeError(f"Network error: {msg}") from e
+
+    if body is None:
+        raise last_error or RuntimeError("Empty response after retries")
 
     candidates = body.get("candidates") or []
     parts = (((candidates[0] if candidates else {}).get("content") or {}).get("parts")) or []
@@ -246,7 +313,8 @@ def main() -> int:
     parser.add_argument("--only", default="", help="Comma-separated clip IDs to generate")
     parser.add_argument("--format", choices=["auto", "ogg", "wav"], default="auto")
     parser.add_argument("--overwrite", action="store_true")
-    parser.add_argument("--delay", type=float, default=1.0)
+    parser.add_argument("--delay", type=float, default=1.5)
+    parser.add_argument("--verify-only", action="store_true", help="Validate existing output files without calling the API")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -268,7 +336,7 @@ def main() -> int:
 
     has_ffmpeg = shutil.which("ffmpeg") is not None
     fmt = "ogg" if (args.format == "ogg" or (args.format == "auto" and has_ffmpeg)) else "wav"
-    if fmt == "ogg" and not has_ffmpeg:
+    if fmt == "ogg" and not has_ffmpeg and not args.verify_only and not args.dry_run:
         print("Error: --format ogg requires ffmpeg in PATH.", file=sys.stderr)
         return 2
 
@@ -279,6 +347,13 @@ def main() -> int:
     if args.dry_run:
         for c in clips:
             print(f"  - {c['id']}.{fmt}: {c['text']}")
+        return 0
+
+    if args.verify_only:
+        _, invalid = verify_manifest_outputs(clips, output_dir, fmt)
+        if invalid:
+            print("Invalid/missing files:", ", ".join(invalid), file=sys.stderr)
+            return 1
         return 0
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -295,10 +370,12 @@ def main() -> int:
         cid = clip["id"]
         text = clip["text"].strip()
         dest = output_dir / f"{cid}.{fmt}"
-        if dest.exists() and dest.stat().st_size > 200 and not args.overwrite:
-            print(f"[{idx}/{len(clips)}] SKIP {dest.name} (already exists)")
-            skipped += 1
-            continue
+        if not args.overwrite:
+            existing_ok, _ = verify_output_file(dest, fmt)
+            if existing_ok:
+                print(f"[{idx}/{len(clips)}] SKIP {dest.name} (valid file already exists)")
+                skipped += 1
+                continue
 
         print(f"[{idx}/{len(clips)}] GEN  {dest.name} ...", flush=True)
         try:
@@ -308,7 +385,10 @@ def main() -> int:
                 convert_to_ogg_opus(wav_bytes, dest)
             else:
                 dest.write_bytes(wav_bytes)
-            print(f"         OK   ({dest.stat().st_size // 1024} KB)")
+            ok, detail = verify_output_file(dest, fmt)
+            if not ok:
+                raise RuntimeError(f"Output verification failed: {detail}")
+            print(f"         OK   ({max(1, dest.stat().st_size // 1024)} KB)")
             generated += 1
         except Exception as exc:
             print(f"         FAIL {cid}: {redact_secret(str(exc), api_key)}", file=sys.stderr)
@@ -318,8 +398,12 @@ def main() -> int:
             time.sleep(args.delay)
 
     print(f"\nDone. generated={generated}, skipped={skipped}, failed={len(failed)}")
+    _, invalid = verify_manifest_outputs(clips, output_dir, fmt)
     if failed:
         print("Failed IDs:", ", ".join(failed), file=sys.stderr)
+        return 1
+    if invalid:
+        print("Invalid/missing files:", ", ".join(invalid), file=sys.stderr)
         return 1
     return 0
 
