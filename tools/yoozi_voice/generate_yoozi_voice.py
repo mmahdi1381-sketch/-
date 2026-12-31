@@ -193,6 +193,10 @@ class FatalApiError(RuntimeError):
     """Raised on non-retryable auth/model errors (401, 403, 404) to stop batch hammering."""
 
 
+class LocalConversionError(RuntimeError):
+    """Raised on local audio conversion, encoding, or file write errors (not Google API errors)."""
+
+
 def classify_429(err_body: str, retry_after: str | None) -> str:
     lower = err_body.lower()
     if any(tok in lower for tok in ("perday", "per day", "daily", "requests_per_day", "rpd")):
@@ -339,7 +343,7 @@ def convert_to_ogg_opus(wav_bytes: bytes, dest: Path) -> None:
             tmp_wav_path = Path(tmp_wav.name)
         with tempfile.NamedTemporaryFile(dir=dest.parent, suffix=".ogg.tmp", delete=False) as tmp_ogg:
             tmp_ogg_path = Path(tmp_ogg.name)
-        subprocess.run(
+        proc = subprocess.run(
             [
                 "ffmpeg",
                 "-y",
@@ -357,15 +361,25 @@ def convert_to_ogg_opus(wav_bytes: bytes, dest: Path) -> None:
                 "on",
                 "-application",
                 "voip",
+                "-f",
+                "ogg",
                 str(tmp_ogg_path),
             ],
-            check=True,
+            capture_output=True,
+            text=True,
         )
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or f"exit code {proc.returncode}").strip()[:400]
+            raise LocalConversionError(f"FFmpeg conversion failed: {detail}")
         ok, detail = verify_output_file(tmp_ogg_path, "ogg")
         if not ok:
-            raise RuntimeError(f"Encoded OGG verification failed: {detail}")
+            raise LocalConversionError(f"Encoded OGG verification failed: {detail}")
         os.replace(tmp_ogg_path, dest)
         tmp_ogg_path = None
+    except LocalConversionError:
+        raise
+    except OSError as exc:
+        raise LocalConversionError(f"Local FFmpeg/IO error: {exc}") from exc
     finally:
         if tmp_wav_path is not None:
             tmp_wav_path.unlink(missing_ok=True)
@@ -463,11 +477,13 @@ def main() -> int:
     if already_valid and skipped <= 20:
         print("Preserved valid files: " + ", ".join(already_valid))
 
-    failed: list[str] = []
+    api_failed: list[str] = []
+    local_failed: list[str] = []
     quota_hit = False
     quota_hint = ""
     fatal_error: str | None = None
-    consecutive_failures = 0
+    local_error: str | None = None
+    consecutive_api_failures = 0
     stopped_by_failures = False
     speech_metadata_state = {"enabled": bool(style)}
 
@@ -487,34 +503,39 @@ def main() -> int:
                 text,
                 speech_metadata_state=speech_metadata_state,
             )
-            wav_bytes = merge_audio_parts_to_wav(raw_parts, mime_type)
-            if fmt == "ogg":
-                convert_to_ogg_opus(wav_bytes, dest)
-            else:
-                with tempfile.NamedTemporaryFile(dir=dest.parent, suffix=".wav.tmp", delete=False) as tmp_out:
-                    tmp_out.write(wav_bytes)
-                    tmp_out_path = Path(tmp_out.name)
-                try:
-                    ok_tmp, detail_tmp = verify_output_file(tmp_out_path, "wav")
-                    if not ok_tmp:
-                        raise RuntimeError(f"Output verification failed: {detail_tmp}")
-                    os.replace(tmp_out_path, dest)
-                finally:
-                    tmp_out_path.unlink(missing_ok=True)
-            ok, detail = verify_output_file(dest, fmt)
-            if not ok:
-                dest.unlink(missing_ok=True)
-                raise RuntimeError(f"Output verification failed: {detail}")
+            try:
+                wav_bytes = merge_audio_parts_to_wav(raw_parts, mime_type)
+                if fmt == "ogg":
+                    convert_to_ogg_opus(wav_bytes, dest)
+                else:
+                    with tempfile.NamedTemporaryFile(dir=dest.parent, suffix=".wav.tmp", delete=False) as tmp_out:
+                        tmp_out.write(wav_bytes)
+                        tmp_out_path = Path(tmp_out.name)
+                    try:
+                        ok_tmp, detail_tmp = verify_output_file(tmp_out_path, "wav")
+                        if not ok_tmp:
+                            raise LocalConversionError(f"Encoded WAV verification failed: {detail_tmp}")
+                        os.replace(tmp_out_path, dest)
+                    finally:
+                        tmp_out_path.unlink(missing_ok=True)
+                ok, detail = verify_output_file(dest, fmt)
+                if not ok:
+                    dest.unlink(missing_ok=True)
+                    raise LocalConversionError(f"Output verification failed: {detail}")
+            except LocalConversionError:
+                raise
+            except Exception as conv_exc:
+                raise LocalConversionError(f"Local audio processing failed: {conv_exc}") from conv_exc
             print(f"         OK   ({max(1, dest.stat().st_size // 1024)} KB)")
             generated += 1
-            consecutive_failures = 0
+            consecutive_api_failures = 0
         except QuotaExceededError as exc:
             if not (dest.exists() and verify_output_file(dest, fmt)[0]):
                 dest.unlink(missing_ok=True)
             quota_hit = True
             quota_hint = exc.quota_hint
             print(
-                f"         STOP Quota limit reached (HTTP 429) on {cid}: {redact_secret(str(exc), api_key)}",
+                f"         STOP [API] Quota limit reached (HTTP 429) on {cid}: {redact_secret(str(exc), api_key)}",
                 file=sys.stderr,
             )
             if quota_hint:
@@ -525,19 +546,30 @@ def main() -> int:
             if not (dest.exists() and verify_output_file(dest, fmt)[0]):
                 dest.unlink(missing_ok=True)
             fatal_error = redact_secret(str(exc), api_key)
-            print(f"         STOP Fatal API error on {cid}: {fatal_error}", file=sys.stderr)
+            print(f"         STOP [API] Fatal API error on {cid}: {fatal_error}", file=sys.stderr)
             print("Stopping immediately to avoid wasting API requests.", flush=True)
+            break
+        except LocalConversionError as exc:
+            if not (dest.exists() and verify_output_file(dest, fmt)[0]):
+                dest.unlink(missing_ok=True)
+            local_error = redact_secret(str(exc), api_key)
+            local_failed.append(cid)
+            print(
+                f"         STOP [LOCAL] Audio conversion/write error on {cid} (not a Google API error): {local_error}",
+                file=sys.stderr,
+            )
+            print("Stopping immediately so no more API requests are wasted until local conversion is fixed.", flush=True)
             break
         except Exception as exc:
             if not (dest.exists() and verify_output_file(dest, fmt)[0]):
                 dest.unlink(missing_ok=True)
-            print(f"         FAIL {cid}: {redact_secret(str(exc), api_key)}", file=sys.stderr)
-            failed.append(cid)
-            consecutive_failures += 1
-            if args.max_consecutive_failures > 0 and consecutive_failures >= args.max_consecutive_failures:
+            print(f"         FAIL [API] {cid}: {redact_secret(str(exc), api_key)}", file=sys.stderr)
+            api_failed.append(cid)
+            consecutive_api_failures += 1
+            if args.max_consecutive_failures > 0 and consecutive_api_failures >= args.max_consecutive_failures:
                 stopped_by_failures = True
                 print(
-                    f"         STOP {consecutive_failures} consecutive failures reached; stopping to protect API quota.",
+                    f"         STOP [API] {consecutive_api_failures} consecutive API failures reached; stopping to protect API quota.",
                     file=sys.stderr,
                 )
                 break
@@ -546,8 +578,9 @@ def main() -> int:
             time.sleep(args.delay)
 
     print(
-        f"\nDone. generated={generated}, skipped={skipped}, failed={len(failed)}, "
-        f"quota_hit={quota_hit}, stopped_by_failures={stopped_by_failures}, fatal_error={bool(fatal_error)}"
+        f"\nDone. generated={generated}, skipped={skipped}, api_failed={len(api_failed)}, "
+        f"local_failed={len(local_failed)}, quota_hit={quota_hit}, "
+        f"stopped_by_failures={stopped_by_failures}, fatal_error={bool(fatal_error)}"
     )
     _, invalid = verify_manifest_outputs(clips, output_dir, fmt)
     missing = [item for item in invalid if "(missing)" in item]
@@ -560,18 +593,22 @@ def main() -> int:
             "Complete"
             if not invalid
             else (
-                f"Stopped (HTTP 429: {quota_hint})"
-                if quota_hit and quota_hint
+                f"Stopped (local conversion error: {local_error})"
+                if local_error
                 else (
-                    "Stopped (HTTP 429 quota reached)"
-                    if quota_hit
+                    f"Stopped (HTTP 429: {quota_hint})"
+                    if quota_hit and quota_hint
                     else (
-                        f"Stopped (fatal API error: {fatal_error})"
-                        if fatal_error
+                        "Stopped (HTTP 429 quota reached)"
+                        if quota_hit
                         else (
-                            f"Stopped ({consecutive_failures} consecutive failures; quota protected)"
-                            if stopped_by_failures
-                            else "Partial (some clips remaining)"
+                            f"Stopped (fatal API error: {fatal_error})"
+                            if fatal_error
+                            else (
+                                f"Stopped ({consecutive_api_failures} consecutive API failures; quota protected)"
+                                if stopped_by_failures
+                                else "Partial (some clips remaining)"
+                            )
                         )
                     )
                 )
@@ -582,20 +619,23 @@ def main() -> int:
             f"- **Model:** `{model}` | **Voice:** `{voice}` | **Lang:** `{language_code}` | **Format:** `{fmt}`",
             f"- **Status:** {status_note}",
             f"- **Valid files ready:** {valid_count}/{len(clips)}",
-            f"- **Generated this run:** {generated} | **Skipped (already valid):** {skipped} | **Missing:** {len(missing)} | **Failed:** {len(failed)}",
+            f"- **Generated this run:** {generated} | **Skipped (already valid):** {skipped} | **Missing:** {len(missing)} | **API failed:** {len(api_failed)} | **Local failed:** {len(local_failed)}",
         ]
         if missing:
-            lines.append("- **Next step:** Run the workflow again after quota resets (or check the error log) to generate only the missing clips.")
+            lines.append("- **Next step:** Run the workflow again after quota resets (or fix the reported error) to generate only the missing clips.")
         with open(summary_path, "a", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
 
     if corrupt:
         print("Corrupt files:", ", ".join(corrupt), file=sys.stderr)
         return 1
+    if local_error:
+        print("Local failed IDs:", ", ".join(local_failed), file=sys.stderr)
+        return 1
     if fatal_error:
         return 1
-    if failed:
-        print("Failed IDs:", ", ".join(failed), file=sys.stderr)
+    if api_failed:
+        print("API failed IDs:", ", ".join(api_failed), file=sys.stderr)
         if not args.allow_partial:
             return 1
     if quota_hit and args.allow_partial:
