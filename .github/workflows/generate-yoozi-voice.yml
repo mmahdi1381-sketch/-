@@ -141,6 +141,7 @@ jobs:
             "--format" "ogg"
             "--output" "app/src/main/assets/yoozi_voice"
             "--delay" "$DELAY_SECONDS"
+            "--max-consecutive-failures" "3"
             "--allow-partial"
           )
           if [ "$MODE" = "single" ]; then

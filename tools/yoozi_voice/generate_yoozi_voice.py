@@ -183,9 +183,28 @@ FATAL_HTTP_CODES = {401, 403, 404}
 class QuotaExceededError(RuntimeError):
     """Raised when the Gemini API returns HTTP 429 quota/rate-limit exhaustion."""
 
+    def __init__(self, message: str, retry_after: str | None = None, quota_hint: str = ""):
+        super().__init__(message)
+        self.retry_after = retry_after
+        self.quota_hint = quota_hint
+
 
 class FatalApiError(RuntimeError):
     """Raised on non-retryable auth/model errors (401, 403, 404) to stop batch hammering."""
+
+
+def classify_429(err_body: str, retry_after: str | None) -> str:
+    lower = err_body.lower()
+    if any(tok in lower for tok in ("perday", "per day", "daily", "requests_per_day", "rpd")):
+        return "daily quota exhausted (retry after daily reset)"
+    if any(tok in lower for tok in ("perminute", "per minute", "rpm", "rate limit", "ratelimit")):
+        hint = "per-minute rate limit (increase delay_seconds)"
+        if retry_after:
+            hint += f"; Retry-After={retry_after}s"
+        return hint
+    if retry_after:
+        return f"quota/rate limit; Retry-After={retry_after}s"
+    return "quota/rate limit reached (check RPM/RPD quota in AI Studio / Google Cloud)"
 
 
 def verify_output_file(path: Path, fmt: str) -> tuple[bool, str]:
@@ -229,32 +248,47 @@ def synthesize_clip(
     model: str,
     voice: str,
     language_code: str,
-    style: str,
+    style: str | None,
     text: str,
     max_attempts: int = 3,
+    speech_metadata_state: dict[str, bool] | None = None,
 ) -> tuple[list[bytes], str]:
     body: dict | None = None
     last_error: Exception | None = None
+    use_style = style if (speech_metadata_state is None or speech_metadata_state.get("enabled", True)) else None
 
     for attempt in range(1, max_attempts + 1):
         try:
-            body = send_tts_request(api_key, model, voice, language_code, style, text)
+            body = send_tts_request(api_key, model, voice, language_code, use_style, text)
             break
         except urllib.error.HTTPError as e:
             err_body = redact_secret(e.read().decode("utf-8", errors="replace")[:400], api_key)
+            retry_after = e.headers.get("Retry-After") if e.headers else None
             if e.code == 429:
-                raise QuotaExceededError(f"HTTP 429: {err_body}") from e
+                raise QuotaExceededError(
+                    f"HTTP 429: {err_body}",
+                    retry_after=retry_after,
+                    quota_hint=classify_429(err_body, retry_after),
+                ) from e
             if e.code in FATAL_HTTP_CODES:
                 raise FatalApiError(f"HTTP {e.code}: {err_body}") from e
-            if should_retry_without_speech_metadata(e.code, err_body):
-                print("         INFO Retrying once without speechMetadata...", flush=True)
+            if use_style and should_retry_without_speech_metadata(e.code, err_body):
+                print("         INFO Retrying without speechMetadata (disabling it for remaining clips)...", flush=True)
+                if speech_metadata_state is not None:
+                    speech_metadata_state["enabled"] = False
+                use_style = None
                 try:
                     body = send_tts_request(api_key, model, voice, language_code, None, text)
                     break
                 except urllib.error.HTTPError as retry_err:
                     retry_body = redact_secret(retry_err.read().decode("utf-8", errors="replace")[:400], api_key)
+                    retry_after_2 = retry_err.headers.get("Retry-After") if retry_err.headers else None
                     if retry_err.code == 429:
-                        raise QuotaExceededError(f"HTTP 429: {retry_body}") from retry_err
+                        raise QuotaExceededError(
+                            f"HTTP 429: {retry_body}",
+                            retry_after=retry_after_2,
+                            quota_hint=classify_429(retry_body, retry_after_2),
+                        ) from retry_err
                     if retry_err.code in FATAL_HTTP_CODES:
                         raise FatalApiError(f"HTTP {retry_err.code}: {retry_body}") from retry_err
                     if retry_err.code in RETRYABLE_HTTP_CODES and attempt < max_attempts:
@@ -348,6 +382,12 @@ def main() -> int:
     parser.add_argument("--format", choices=["auto", "ogg", "wav"], default="auto")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--delay", type=float, default=1.5)
+    parser.add_argument(
+        "--max-consecutive-failures",
+        type=int,
+        default=3,
+        help="Stop batch cleanly after this many consecutive non-429 failures (default: 3; 0 disables)",
+    )
     parser.add_argument("--allow-partial", action="store_true", help="Exit 0 when some clips remain missing (e.g., after HTTP 429 quota limit)")
     parser.add_argument("--verify-only", action="store_true", help="Validate existing output files without calling the API")
     parser.add_argument("--dry-run", action="store_true")
@@ -404,25 +444,49 @@ def main() -> int:
 
     output_dir.mkdir(parents=True, exist_ok=True)
     generated = 0
-    skipped = 0
-    failed: list[str] = []
-    quota_hit = False
-    fatal_error: str | None = None
-
-    for idx, clip in enumerate(clips, start=1):
-        cid = clip["id"]
-        text = clip["text"].strip()
-        dest = output_dir / f"{cid}.{fmt}"
+    already_valid: list[str] = []
+    pending_clips: list[dict] = []
+    for clip in clips:
+        dest = output_dir / f"{clip['id']}.{fmt}"
         if not args.overwrite:
             existing_ok, _ = verify_output_file(dest, fmt)
             if existing_ok:
-                print(f"[{idx}/{len(clips)}] SKIP {dest.name} (valid file already exists)")
-                skipped += 1
+                already_valid.append(dest.name)
                 continue
+        pending_clips.append(clip)
 
-        print(f"[{idx}/{len(clips)}] GEN  {dest.name} ...", flush=True)
+    skipped = len(already_valid)
+    print(
+        f"Pre-scan: {skipped}/{len(clips)} already valid (preserved, skipped) | "
+        f"{len(pending_clips)} pending to generate"
+    )
+    if already_valid and skipped <= 20:
+        print("Preserved valid files: " + ", ".join(already_valid))
+
+    failed: list[str] = []
+    quota_hit = False
+    quota_hint = ""
+    fatal_error: str | None = None
+    consecutive_failures = 0
+    stopped_by_failures = False
+    speech_metadata_state = {"enabled": bool(style)}
+
+    for idx, clip in enumerate(pending_clips, start=1):
+        cid = clip["id"]
+        text = clip["text"].strip()
+        dest = output_dir / f"{cid}.{fmt}"
+
+        print(f"[{idx}/{len(pending_clips)}] GEN  {dest.name} ...", flush=True)
         try:
-            raw_parts, mime_type = synthesize_clip(api_key, model, voice, language_code, style, text)
+            raw_parts, mime_type = synthesize_clip(
+                api_key,
+                model,
+                voice,
+                language_code,
+                style,
+                text,
+                speech_metadata_state=speech_metadata_state,
+            )
             wav_bytes = merge_audio_parts_to_wav(raw_parts, mime_type)
             if fmt == "ogg":
                 convert_to_ogg_opus(wav_bytes, dest)
@@ -443,14 +507,18 @@ def main() -> int:
                 raise RuntimeError(f"Output verification failed: {detail}")
             print(f"         OK   ({max(1, dest.stat().st_size // 1024)} KB)")
             generated += 1
+            consecutive_failures = 0
         except QuotaExceededError as exc:
             if not (dest.exists() and verify_output_file(dest, fmt)[0]):
                 dest.unlink(missing_ok=True)
             quota_hit = True
+            quota_hint = exc.quota_hint
             print(
                 f"         STOP Quota limit reached (HTTP 429) on {cid}: {redact_secret(str(exc), api_key)}",
                 file=sys.stderr,
             )
+            if quota_hint:
+                print(f"         HINT {quota_hint}", file=sys.stderr)
             print("Stopping generation gracefully so valid files can be verified and saved.", flush=True)
             break
         except FatalApiError as exc:
@@ -465,12 +533,21 @@ def main() -> int:
                 dest.unlink(missing_ok=True)
             print(f"         FAIL {cid}: {redact_secret(str(exc), api_key)}", file=sys.stderr)
             failed.append(cid)
+            consecutive_failures += 1
+            if args.max_consecutive_failures > 0 and consecutive_failures >= args.max_consecutive_failures:
+                stopped_by_failures = True
+                print(
+                    f"         STOP {consecutive_failures} consecutive failures reached; stopping to protect API quota.",
+                    file=sys.stderr,
+                )
+                break
 
-        if idx < len(clips) and args.delay > 0:
+        if idx < len(pending_clips) and args.delay > 0:
             time.sleep(args.delay)
 
     print(
-        f"\nDone. generated={generated}, skipped={skipped}, failed={len(failed)}, quota_hit={quota_hit}, fatal_error={bool(fatal_error)}"
+        f"\nDone. generated={generated}, skipped={skipped}, failed={len(failed)}, "
+        f"quota_hit={quota_hit}, stopped_by_failures={stopped_by_failures}, fatal_error={bool(fatal_error)}"
     )
     _, invalid = verify_manifest_outputs(clips, output_dir, fmt)
     missing = [item for item in invalid if "(missing)" in item]
@@ -483,9 +560,21 @@ def main() -> int:
             "Complete"
             if not invalid
             else (
-                "Stopped (HTTP 429 quota reached)"
-                if quota_hit
-                else (f"Stopped (fatal API error: {fatal_error})" if fatal_error else "Partial (some clips remaining)")
+                f"Stopped (HTTP 429: {quota_hint})"
+                if quota_hit and quota_hint
+                else (
+                    "Stopped (HTTP 429 quota reached)"
+                    if quota_hit
+                    else (
+                        f"Stopped (fatal API error: {fatal_error})"
+                        if fatal_error
+                        else (
+                            f"Stopped ({consecutive_failures} consecutive failures; quota protected)"
+                            if stopped_by_failures
+                            else "Partial (some clips remaining)"
+                        )
+                    )
+                )
             )
         )
         lines = [
@@ -496,7 +585,7 @@ def main() -> int:
             f"- **Generated this run:** {generated} | **Skipped (already valid):** {skipped} | **Missing:** {len(missing)} | **Failed:** {len(failed)}",
         ]
         if missing:
-            lines.append("- **Next step:** Run the workflow again after quota resets to generate only the missing clips.")
+            lines.append("- **Next step:** Run the workflow again after quota resets (or check the error log) to generate only the missing clips.")
         with open(summary_path, "a", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
 
