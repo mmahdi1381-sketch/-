@@ -6,7 +6,7 @@ on:
       model:
         description: 'Gemini TTS model ID (overrides manifest without modifying it)'
         required: false
-        default: 'gemini-3.1-flash-tts'
+        default: 'gemini-3.8-flash-tts'
         type: string
       mode:
         description: 'Generation mode: all missing clips or a single clip'
