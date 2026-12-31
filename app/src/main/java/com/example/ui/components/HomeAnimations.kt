@@ -401,10 +401,10 @@ fun AnimatedYooziHeroCard(
                 scaleX = bounceScale
                 scaleY = bounceScale
             },
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = DeepBlue),
-        elevation = CardDefaults.cardElevation(defaultElevation = 5.dp),
-        border = BorderStroke(1.5.dp, GoldenYellow.copy(alpha = 0.55f))
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.6f))
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Animated living storybook illustration area
@@ -412,7 +412,7 @@ fun AnimatedYooziHeroCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9.2f)
-                    .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -494,11 +494,11 @@ fun AnimatedYooziHeroCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(44.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, DeepBlue.copy(alpha = 0.78f))
+                                colors = listOf(Color.Transparent, DeepBlue.copy(alpha = 0.72f))
                             )
                         )
                 )
@@ -509,13 +509,13 @@ fun AnimatedYooziHeroCard(
                         .align(Alignment.TopStart)
                         .padding(start = 12.dp, top = 12.dp)
                         .graphicsLayer { translationY = bubbleFloatY },
-                    shape = RoundedCornerShape(16.dp),
-                    color = PureWhite.copy(alpha = 0.94f),
-                    border = BorderStroke(1.2.dp, GoldenYellow),
-                    shadowElevation = 3.dp
+                    shape = RoundedCornerShape(14.dp),
+                    color = PureWhite.copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, PureWhite),
+                    shadowElevation = 2.dp
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
@@ -523,7 +523,7 @@ fun AnimatedYooziHeroCard(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = null,
                             tint = AdventureOrange,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                         AnimatedContent(
                             targetState = YooziCheers[cheerIndex],
@@ -536,20 +536,20 @@ fun AnimatedYooziHeroCard(
                                 text = cheer,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = DeepBlue,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
                 }
 
-                // Subtle hint pill in bottom-start corner
+                // Subtle village label pill in bottom-start corner
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 12.dp, bottom = 10.dp),
                     shape = RoundedCornerShape(50),
-                    color = DeepBlue.copy(alpha = 0.65f),
-                    border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.4f))
+                    color = DeepBlue.copy(alpha = 0.62f),
+                    border = BorderStroke(0.8.dp, PureWhite.copy(alpha = 0.35f))
                 ) {
                     Text(
                         text = "دهکده آموزشی پنجمستان",
@@ -562,49 +562,66 @@ fun AnimatedYooziHeroCard(
             }
 
             // Crisp greeting & main call-to-action dock below the animated scene
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.horizontalGradient(listOf(DeepBlue, Turquoise)))
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(DeepBlue, DeepBlue.copy(alpha = 0.92f), Turquoise.copy(alpha = 0.88f))
+                        )
+                    )
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "آماده‌ای امروز چیزهای جدیدی کشف کنی؟",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = PureWhite,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "روی یوزی بزن تا بهت انرژی بده!",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PureWhite.copy(alpha = 0.85f)
-                    )
-                }
-                Button(
-                    onClick = onOpenMap,
+                Box(
                     modifier = Modifier
-                        .height(48.dp)
-                        .testTag("home_explore_map_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldenYellow),
-                    contentPadding = PaddingValues(horizontal = 14.dp)
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .align(Alignment.TopCenter)
+                        .background(PureWhite.copy(alpha = 0.16f))
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "نقشه دهکده",
-                        color = DeepBlue,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                        contentDescription = null,
-                        tint = DeepBlue,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "آماده‌ای امروز چیزهای جدیدی کشف کنی؟",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = PureWhite,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "روی یوزی بزن تا بهت انرژی بده!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PureWhite.copy(alpha = 0.82f)
+                        )
+                    }
+                    Button(
+                        onClick = onOpenMap,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("home_explore_map_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldenYellow),
+                        contentPadding = PaddingValues(horizontal = 14.dp)
+                    ) {
+                        Text(
+                            text = "نقشه دهکده",
+                            color = DeepBlue,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            tint = DeepBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }

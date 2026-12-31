@@ -309,6 +309,9 @@ fun LevelProgressCard(
     progress: Float,
     totalStars: Int,
     streakDays: Int,
+    dailyXpToday: Int = 0,
+    dailyStreakGoalXp: Int = 0,
+    dailyStreakAchievedToday: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -359,13 +362,13 @@ fun LevelProgressCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StatBadgePill(
                         icon = Icons.Rounded.Star,
-                        label = totalStars.toString(),
+                        label = totalStars.toPersianDigits(),
                         tint = GoldenDeep,
                         backgroundColor = GoldenSoft
                     )
                     StatBadgePill(
                         icon = Icons.Rounded.LocalFireDepartment,
-                        label = "${streakDays} روز",
+                        label = "${streakDays.toPersianDigits()} روز",
                         tint = AdventureOrange,
                         backgroundColor = AdventureOrangeSoft
                     )
@@ -381,6 +384,45 @@ fun LevelProgressCard(
                 color = Turquoise,
                 trackColor = TurquoiseSoft
             )
+            if (dailyStreakGoalXp > 0) {
+                val dailyProgress = (dailyXpToday.toFloat() / dailyStreakGoalXp.toFloat()).coerceIn(0f, 1f)
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (dailyStreakAchievedToday) {
+                            "شعله امروز روشن شد!"
+                        } else {
+                            "روزشمار امروز: ${dailyXpToday.toPersianDigits()} از ${dailyStreakGoalXp.toPersianDigits()} امتیاز"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (dailyStreakAchievedToday) Turquoise else AdventureOrange,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (dailyStreakAchievedToday) {
+                            "ثبت شده"
+                        } else {
+                            "${(dailyStreakGoalXp - dailyXpToday).coerceAtLeast(0).toPersianDigits()} امتیاز مانده"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { dailyProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = if (dailyStreakAchievedToday) Turquoise else AdventureOrange,
+                    trackColor = AdventureOrangeSoft
+                )
+            }
         }
     }
 }
@@ -491,13 +533,13 @@ fun CelebrationDialog(
                         color = TextSecondary,
                         textAlign = TextAlign.Center
                     )
-                    if (state.starsEarned > 0 || state.xpEarned > 0) {
+                    if (state.starsEarned > 0 || state.xpEarned > 0 || state.streakIncreased) {
                         Spacer(modifier = Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (state.starsEarned > 0) {
                                 StatBadgePill(
                                     icon = Icons.Rounded.Star,
-                                    label = "+${state.starsEarned} ستاره",
+                                    label = "+${state.starsEarned.toPersianDigits()} ستاره",
                                     tint = GoldenDeep,
                                     backgroundColor = GoldenSoft
                                 )
@@ -505,11 +547,20 @@ fun CelebrationDialog(
                             if (state.xpEarned > 0) {
                                 StatBadgePill(
                                     icon = Icons.Rounded.Bolt,
-                                    label = "+${state.xpEarned} تجربه",
+                                    label = "+${state.xpEarned.toPersianDigits()} تجربه",
                                     tint = Turquoise,
                                     backgroundColor = TurquoiseSoft
                                 )
                             }
+                        }
+                        if (state.streakIncreased) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            StatBadgePill(
+                                icon = Icons.Rounded.LocalFireDepartment,
+                                label = "روزشمار +۱ روز! (${state.newStreakDays.toPersianDigits()} روز متوالی)",
+                                tint = AdventureOrange,
+                                backgroundColor = AdventureOrangeSoft
+                            )
                         }
                     }
                     Spacer(modifier = Modifier.height(20.dp))

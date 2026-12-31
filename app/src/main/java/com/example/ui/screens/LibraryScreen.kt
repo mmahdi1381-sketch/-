@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
@@ -66,6 +67,7 @@ import com.example.ui.components.WordPressPostCard
 import com.example.ui.components.WordPressPostsHeader
 import com.example.ui.components.WordPressPostsStateCard
 import com.example.ui.components.subjectStyle
+import com.example.ui.components.toPersianDigits
 import com.example.ui.theme.AdventureOrange
 import com.example.ui.theme.BorderSoft
 import com.example.ui.theme.DeepBlue
@@ -87,6 +89,7 @@ fun LibraryScreen(
     onRecordView: (String) -> Unit,
     onLoadWordPressPosts: () -> Unit = {},
     onRefreshWordPressPosts: () -> Unit = {},
+    onOpenWorksheets: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -175,8 +178,8 @@ fun LibraryScreen(
                                 color = style.color,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(res.titleFa, style = MaterialTheme.typography.headlineMedium, color = DeepBlue, fontWeight = FontWeight.Bold)
-                            Text(res.durationOrSizeFa, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text(res.titleFa.toPersianDigits(), style = MaterialTheme.typography.headlineMedium, color = DeepBlue, fontWeight = FontWeight.Bold)
+                            Text(res.durationOrSizeFa.toPersianDigits(), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     }
                     Card(
@@ -186,13 +189,13 @@ fun LibraryScreen(
                     ) {
                         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("معرفی و پیش‌نمایش محتوا", style = MaterialTheme.typography.titleMedium, color = DeepBlue, fontWeight = FontWeight.Bold)
-                            Text(res.descriptionFa, style = MaterialTheme.typography.bodyLarge, color = DeepBlue)
-                            Text(res.contentPreviewFa, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                            Text(res.descriptionFa.toPersianDigits(), style = MaterialTheme.typography.bodyLarge, color = DeepBlue)
+                            Text(res.contentPreviewFa.toPersianDigits(), style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                             if (res.highlightsFa.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text("نکات کلیدی و تمرین‌ها:", style = MaterialTheme.typography.titleSmall, color = DeepBlue, fontWeight = FontWeight.Bold)
                                 res.highlightsFa.forEach { bullet ->
-                                    Text("• $bullet", style = MaterialTheme.typography.bodyMedium, color = DeepBlue)
+                                    Text("• ${bullet.toPersianDigits()}", style = MaterialTheme.typography.bodyMedium, color = DeepBlue)
                                 }
                             }
                             if (!res.sampleFormula.isNullOrBlank()) {
@@ -235,7 +238,7 @@ fun LibraryScreen(
                                             fontWeight = FontWeight.Bold
                                         )
                                         if (showAnswer) {
-                                            Text(res.answerKeyFa, style = MaterialTheme.typography.bodyMedium, color = DeepBlue)
+                                            Text(res.answerKeyFa.toPersianDigits(), style = MaterialTheme.typography.bodyMedium, color = DeepBlue)
                                         }
                                     }
                                 }
@@ -311,6 +314,68 @@ fun LibraryScreen(
                     }
 
                     item {
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = DeepBlue),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable(onClick = onOpenWorksheets)
+                                .testTag("library_open_worksheets_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Turquoise),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Description,
+                                        contentDescription = "کاربرگ‌های آموزشی پنجمستان",
+                                        tint = PureWhite,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "کاربرگ‌های آموزشی پنجمستان",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = PureWhite
+                                    )
+                                    Text(
+                                        text = "۹۸ کاربرگ ۲ صفحه‌ای A4 • دانلود PDF و ZIP کتاب‌ها",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = PureWhite.copy(alpha = 0.88f)
+                                    )
+                                }
+                                Surface(
+                                    color = GoldenSoft,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = "باز کردن",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = DeepBlue,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(LibraryCategory.entries) { cat ->
                                 val selected = cat == selectedCategory
@@ -354,7 +419,7 @@ fun LibraryScreen(
                                         color = TurquoiseSoft
                                     ) {
                                         Text(
-                                            text = item.titleFa,
+                                            text = item.titleFa.toPersianDigits(),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = DeepBlue,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
@@ -468,8 +533,8 @@ fun LibraryScreen(
                                             }
                                         }
                                         Spacer(modifier = Modifier.height(4.dp))
-                                        Text(res.titleFa, style = MaterialTheme.typography.titleSmall, color = DeepBlue, fontWeight = FontWeight.Bold)
-                                        Text(res.durationOrSizeFa, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                        Text(res.titleFa.toPersianDigits(), style = MaterialTheme.typography.titleSmall, color = DeepBlue, fontWeight = FontWeight.Bold)
+                                        Text(res.durationOrSizeFa.toPersianDigits(), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                     }
                                     IconButton(onClick = { onToggleBookmark(res.id) }) {
                                         Icon(

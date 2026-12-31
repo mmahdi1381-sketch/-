@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data: blob:; font-src 'self' data:; img-src 'self' data:; media-src 'self' data:; connect-src 'none';" />
+  <title>بازی آموزشی پنجمستان</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-decor" aria-hidden="true">
+    <span class="orb orb-1"></span>
+    <span class="orb orb-2"></span>
+    <span class="orb orb-3"></span>
+  </div>
+
+  <div class="app-shell" id="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <button type="button" class="icon-btn" id="btnBack" aria-label="بازگشت به درس">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 12h14"></path>
+          <path d="M12 5l7 7-7 7"></path>
+        </svg>
+      </button>
+
+      <div class="topbar-center">
+        <div class="subject-chip" id="topSubjectChip">پنجمستان</div>
+        <h1 class="topbar-title" id="topLessonTitle">در حال بارگذاری...</h1>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" class="icon-btn" id="btnSound" aria-label="قطع و وصل صدا">
+          <svg id="iconSoundOn" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="iconSoundOff" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" id="btnHelp" aria-label="راهنمای بازی">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Intro / Start Screen -->
+    <main class="screen active" id="screenIntro">
+      <div class="intro-card">
+        <div class="yoozi-hero">
+          <div class="yoozi-ring">
+            <img src="yoozi_icon.jpg" alt="یوزی" class="yoozi-avatar" />
+          </div>
+          <div class="yoozi-bubble" id="introGreeting">سلام قهرمان! آماده‌ای با هم بازی کنیم و یاد بگیریم؟</div>
+        </div>
+
+        <div class="game-type-pill" id="introGameType">بازی آموزشی</div>
+        <h2 class="intro-title" id="introTitle">بازی اختصاصی درس</h2>
+        <p class="intro-desc" id="introDesc"></p>
+
+        <div class="intro-stats">
+          <div class="mini-stat">
+            <span class="mini-stat-icon">🎯</span>
+            <span class="mini-stat-val" id="introStages">۲ مرحله</span>
+          </div>
+          <div class="mini-stat">
+            <span class="mini-stat-icon">⭐</span>
+            <span class="mini-stat-val" id="introStars">+۱۵ ستاره</span>
+          </div>
+          <div class="mini-stat">
+            <span class="mini-stat-icon">⚡</span>
+            <span class="mini-stat-val" id="introXp">+۴۵ XP</span>
+          </div>
+        </div>
+
+        <div class="keypoint-box" id="introKeypointBox">
+          <span class="keypoint-label">💡 نکته طلایی یادآوری:</span>
+          <span id="introKeypoint"></span>
+        </div>
+
+        <button type="button" class="btn-primary btn-glow" id="btnStart">
+          <span>شروع بازی!</span>
+          <span class="btn-arrow">🚀</span>
+        </button>
+      </div>
+    </main>
+
+    <!-- Active Game Screen -->
+    <main class="screen" id="screenGame">
+      <div class="hud">
+        <div class="hud-row">
+          <div class="hud-pill hud-score">
+            <span>امتیاز</span>
+            <strong id="hudScore">۰</strong>
+          </div>
+          <div class="hud-pill hud-streak" id="hudStreakPill">
+            <span>🔥</span>
+            <strong id="hudStreak">۰</strong>
+          </div>
+          <div class="hud-pill hud-stage">
+            <span id="hudStageText">مرحله ۱ از ۲</span>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="hudProgress"></div>
+        </div>
+        <div class="timer-track" id="timerTrack" style="display:none;">
+          <div class="timer-fill" id="timerFill"></div>
+        </div>
+      </div>
+
+      <div class="stage-banner" id="stageBanner">
+        <img src="yoozi_icon.jpg" alt="یوزی" class="stage-yoozi" />
+        <div class="stage-banner-text">
+          <div class="stage-tag" id="stageTag">چالش ویژه</div>
+          <div class="stage-prompt" id="stagePrompt"></div>
+        </div>
+      </div>
+
+      <section class="game-area" id="gameArea"></section>
+
+      <div class="feedback-bar" id="feedbackBar" aria-live="polite">
+        <span class="feedback-emoji" id="feedbackEmoji">✨</span>
+        <div class="feedback-copy">
+          <div class="feedback-title" id="feedbackTitle"></div>
+          <div class="feedback-sub" id="feedbackSub"></div>
+        </div>
+      </div>
+
+      <div class="game-footer">
+        <button type="button" class="btn-ghost" id="btnHint">
+          <span>💡 راهنمای یوزی</span>
+        </button>
+        <button type="button" class="btn-ghost" id="btnRestartMid">
+          <span>🔄 شروع دوباره</span>
+        </button>
+      </div>
+    </main>
+
+    <!-- Result / Celebration Screen -->
+    <main class="screen" id="screenResult">
+      <div class="confetti-layer" id="confettiLayer" aria-hidden="true"></div>
+      <div class="result-card">
+        <div class="result-yoozi-wrap">
+          <img src="yoozi_icon.jpg" alt="یوزی خوشحال" class="result-yoozi" />
+        </div>
+        <div class="stars-row" id="resultStars">
+          <span class="star-item">★</span>
+          <span class="star-item">★</span>
+          <span class="star-item">★</span>
+        </div>
+        <h2 class="result-title" id="resultTitle">آفرین قهرمان!</h2>
+        <p class="result-subtitle" id="resultSubtitle"></p>
+
+        <div class="result-metrics">
+          <div class="metric-box metric-gold">
+            <div class="metric-val" id="resStarsEarned">+۱۵</div>
+            <div class="metric-lbl">ستاره جدید</div>
+          </div>
+          <div class="metric-box metric-teal">
+            <div class="metric-val" id="resXpEarned">+۴۵</div>
+            <div class="metric-lbl">امتیاز تجربه</div>
+          </div>
+          <div class="metric-box metric-navy">
+            <div class="metric-val" id="resAccuracy">۱۰۰٪</div>
+            <div class="metric-lbl">دقت پاسخ</div>
+          </div>
+          <div class="metric-box metric-orange">
+            <div class="metric-val" id="resStreak">۳</div>
+            <div class="metric-lbl">بهترین زنجیره</div>
+          </div>
+        </div>
+
+        <div class="result-actions">
+          <button type="button" class="btn-primary" id="btnReplay">
+            <span>🔄 بازی دوباره</span>
+          </button>
+          <button type="button" class="btn-secondary" id="btnDoneBack">
+            <span>بازگشت به درس ✓</span>
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Help / Hint Modal -->
+    <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-card">
+        <div class="modal-header">
+          <img src="yoozi_icon.jpg" alt="یوزی" class="modal-yoozi" />
+          <h3 id="modalTitle">راهنمای یوزی</h3>
+        </div>
+        <p class="modal-body" id="modalBody"></p>
+        <button type="button" class="btn-primary" id="btnCloseModal">متوجه شدم! 👍</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="games_data.js"></script>
+  <script src="engine.js"></script>
+</body>
+</html>

@@ -29,7 +29,9 @@ data class CelebrationState(
     val titleFa: String,
     val messageFa: String,
     val starsEarned: Int,
-    val xpEarned: Int
+    val xpEarned: Int,
+    val streakIncreased: Boolean = false,
+    val newStreakDays: Int = 0
 )
 
 data class PanjomestanUiState(
@@ -131,6 +133,10 @@ class MainViewModel(
         }
     }
 
+    fun syncDailyStreak() {
+        viewModelScope.launch { repository.syncDailyStreakState() }
+    }
+
     fun finishOnboarding() {
         viewModelScope.launch { repository.setOnboardingCompleted() }
     }
@@ -191,7 +197,7 @@ class MainViewModel(
         val bonusStars = if (!alreadyDone && solvedExercise) 3 else 0
         val bonusXp = if (!alreadyDone && solvedExercise) 15 else 0
         viewModelScope.launch {
-            repository.completeLesson(
+            val awardResult = repository.completeLesson(
                 lesson = lesson,
                 alreadyCompleted = alreadyDone,
                 bonusXp = bonusXp,
@@ -209,7 +215,9 @@ class MainViewModel(
                     else -> "درس «${lesson.titleFa}» با موفقیت تمام شد و پاداش به حساب تو اضافه شد."
                 },
                 starsEarned = if (alreadyDone) 0 else lesson.starReward + bonusStars,
-                xpEarned = if (alreadyDone) 0 else lesson.xpReward + bonusXp
+                xpEarned = if (alreadyDone) 0 else lesson.xpReward + bonusXp,
+                streakIncreased = awardResult?.streakIncreased == true,
+                newStreakDays = awardResult?.newStreakDays ?: 0
             )
         }
     }
@@ -225,12 +233,14 @@ class MainViewModel(
         bonusXp: Int = 0
     ) {
         viewModelScope.launch {
-            repository.recordQuizResult(modeTitleFa, subjectId, score, total, xpEarned, starsEarned)
+            val awardResult = repository.recordQuizResult(modeTitleFa, subjectId, score, total, xpEarned, starsEarned)
             _celebration.value = CelebrationState(
                 titleFa = com.example.ui.components.YooziFeedbackBank.quizSummaryTitle(score, total, bestStreak),
                 messageFa = com.example.ui.components.YooziFeedbackBank.quizSummaryMessage(score, total, bestStreak, bonusXp),
                 starsEarned = starsEarned,
-                xpEarned = xpEarned
+                xpEarned = xpEarned,
+                streakIncreased = awardResult.streakIncreased,
+                newStreakDays = awardResult.newStreakDays
             )
         }
     }

@@ -12,6 +12,7 @@ object SeedLibraryContent {
             SeedScienceLibraryExams.resources +
             SeedPersianLibraryExams.resources +
             SeedHediehaLibraryExams.resources +
+            SeedArtExamsBank.libraryResources +
             SeedSampleQuestionsLibrary.resources + listOf(
         // درسنامه‌ها
         LibraryResource(

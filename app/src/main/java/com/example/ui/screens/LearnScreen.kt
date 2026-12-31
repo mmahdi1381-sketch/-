@@ -26,9 +26,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -59,6 +62,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.audio.LocalYooziVoice
+import com.example.cinema.CinemaCatalog
+import com.example.cinema.CinemaVideoItem
 import com.example.data.seed.SeedContent
 import com.example.domain.model.LessonModel
 import com.example.domain.model.SubjectId
@@ -105,6 +110,11 @@ fun LearnScreen(
     onStartSubjectQuiz: (SubjectId) -> Unit,
     onStartChapterQuiz: (SubjectId, String) -> Unit = { s, _ -> onStartSubjectQuiz(s) },
     onOpenLibrary: () -> Unit,
+    onPlayLessonGame: (LessonModel) -> Unit = {},
+    onOpenCinema: () -> Unit = {},
+    onPlayCinemaItem: (CinemaVideoItem) -> Unit = {},
+    onOpenWorksheets: () -> Unit = {},
+    onOpenLessonWorksheet: (LessonModel) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedSubjectId by remember(initialSubjectId) { mutableStateOf(initialSubjectId) }
@@ -135,7 +145,10 @@ fun LearnScreen(
                         onClearInitialSelection()
                     },
                     onComplete = { solvedExercise -> onCompleteLesson(selectedLesson!!, solvedExercise) },
-                    onTakeQuiz = { onStartSubjectQuiz(selectedLesson!!.subjectId) }
+                    onTakeQuiz = { onStartSubjectQuiz(selectedLesson!!.subjectId) },
+                    onPlayGame = { onPlayLessonGame(selectedLesson!!) },
+                    onPlayVideo = onPlayCinemaItem,
+                    onOpenWorksheet = { onOpenLessonWorksheet(selectedLesson!!) }
                 )
             }
 
@@ -182,21 +195,94 @@ fun LearnScreen(
                                     color = TextSecondary
                                 )
                             }
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable(onClick = onOpenLibrary)
-                                    .testTag("learn_open_library_button"),
-                                color = TurquoiseSoft,
-                                border = BorderStroke(1.dp, Turquoise.copy(alpha = 0.4f))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable(onClick = onOpenCinema)
+                                        .testTag("learn_open_cinema_button"),
+                                    color = DeepBlue
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Movie,
+                                            contentDescription = "سینمای آموزشی",
+                                            tint = GoldenYellow,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "سینما",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = PureWhite,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable(onClick = onOpenLibrary)
+                                        .testTag("learn_open_library_button"),
+                                    color = TurquoiseSoft,
+                                    border = BorderStroke(1.dp, Turquoise.copy(alpha = 0.4f))
+                                ) {
+                                    Text(
+                                        text = "کتابخانه",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = DeepBlue,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable(onClick = onOpenWorksheets)
+                                .testTag("learn_open_worksheets_card"),
+                            color = PureWhite,
+                            border = BorderStroke(1.2.dp, DeepBlue.copy(alpha = 0.22f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text(
-                                    text = "کتابخانه",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = DeepBlue,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(DeepBlue),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Description,
+                                        contentDescription = "کاربرگ‌های آموزشی",
+                                        tint = GoldenYellow,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "کاربرگ‌های آموزشی پنجمستان (۹۸ PDF)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = DeepBlue
+                                    )
+                                    Text(
+                                        text = "پیش‌نمایش و دانلود چاپی A4 یا ZIP کل هر کتاب",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
                             }
                         }
                     }
@@ -437,7 +523,7 @@ private fun SubjectDetailContent(
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(lesson.titleFa, style = MaterialTheme.typography.titleSmall, color = DeepBlue, fontWeight = FontWeight.Bold)
+                                Text(lesson.titleFa.toPersianDigits(), style = MaterialTheme.typography.titleSmall, color = DeepBlue, fontWeight = FontWeight.Bold)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -483,9 +569,14 @@ private fun LessonDetailContent(
     isCompleted: Boolean,
     onBack: () -> Unit,
     onComplete: (solvedExercise: Boolean) -> Unit,
-    onTakeQuiz: () -> Unit
+    onTakeQuiz: () -> Unit,
+    onPlayGame: () -> Unit = {},
+    onPlayVideo: (CinemaVideoItem) -> Unit = {},
+    onOpenWorksheet: () -> Unit = {}
 ) {
     val style = subjectStyle(lesson.subjectId)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val gameMeta = remember(lesson.id) { LessonGameCatalog.metaFor(context, lesson.id) }
     val voice = LocalYooziVoice.current
     LaunchedEffect(lesson.id) {
         voice?.speakLessonIntro(lesson.titleFa, lesson.summaryFa)
@@ -521,7 +612,7 @@ private fun LessonDetailContent(
                 .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter)
         ) {
-            PanjomestanTopBar(title = lesson.titleFa, onBackClick = onBack)
+            PanjomestanTopBar(title = lesson.titleFa.toPersianDigits(), onBackClick = onBack)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -529,11 +620,14 @@ private fun LessonDetailContent(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-            // Video preview card
+            // Video preview card — launches CinemaPlayerScreen offline
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { videoWatched = true }
+                    .clickable {
+                        videoWatched = true
+                        onPlayVideo(CinemaCatalog.episodeForLesson(context, lesson))
+                    }
                     .testTag("lesson_video_card"),
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = DeepBlue)
@@ -558,9 +652,9 @@ private fun LessonDetailContent(
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(lesson.videoTitleFa, style = MaterialTheme.typography.titleSmall, color = PureWhite, fontWeight = FontWeight.Bold)
+                        Text(lesson.videoTitleFa.toPersianDigits(), style = MaterialTheme.typography.titleSmall, color = PureWhite, fontWeight = FontWeight.Bold)
                         Text(
-                            text = if (videoWatched) "پخش آزمایشی انجام شد!" else "ویدئوی آموزشی • ${lesson.videoDurationFa}",
+                            text = if (videoWatched) "دوباره در سینمای آموزشی ببین" else "پخش در سینمای آموزشی آفلاین • ${lesson.videoDurationFa.toPersianDigits()}",
                             style = MaterialTheme.typography.bodySmall,
                             color = GoldenYellow
                         )
@@ -588,7 +682,7 @@ private fun LessonDetailContent(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text("آموزش مصور با یوزی", style = MaterialTheme.typography.titleMedium, color = DeepBlue, fontWeight = FontWeight.Bold)
-                            Text(lesson.summaryFa, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text(lesson.summaryFa.toPersianDigits(), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                         IconButton(
                             onClick = { voice?.speakLessonIntro(lesson.titleFa, lesson.summaryFa) },
@@ -612,7 +706,7 @@ private fun LessonDetailContent(
                     )
                     lesson.explanationParagraphs.forEach { para ->
                         Text(
-                            text = "• $para",
+                            text = "• ${para.toPersianDigits()}",
                             style = MaterialTheme.typography.bodyLarge,
                             color = DeepBlue
                         )
@@ -620,13 +714,13 @@ private fun LessonDetailContent(
                     if (!lesson.mathFormula.isNullOrBlank()) {
                         MathExpressionCard(
                             expression = lesson.mathFormula,
-                            captionFa = lesson.mathFormulaCaptionFa
+                            captionFa = lesson.mathFormulaCaptionFa?.toPersianDigits()
                         )
                     }
                     if (lesson.formulaImageRes != null) {
                         TextbookImageCard(
                             resId = lesson.formulaImageRes,
-                            captionFa = lesson.formulaImageCaptionFa
+                            captionFa = lesson.formulaImageCaptionFa?.toPersianDigits()
                         )
                     }
                     if (lesson.extraImages.isNotEmpty()) {
@@ -640,7 +734,7 @@ private fun LessonDetailContent(
                         lesson.extraImages.forEach { (imgRes, caption) ->
                             TextbookImageCard(
                                 resId = imgRes,
-                                captionFa = caption
+                                captionFa = caption.toPersianDigits()
                             )
                         }
                     }
@@ -656,7 +750,7 @@ private fun LessonDetailContent(
                         ) {
                             Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = GoldenDeep)
                             Text(
-                                text = "نکته طلایی: ${lesson.keyPointFa}",
+                                text = "نکته طلایی: ${lesson.keyPointFa.toPersianDigits()}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = DeepBlue,
                                 fontWeight = FontWeight.Medium
@@ -702,7 +796,7 @@ private fun LessonDetailContent(
                             )
                         }
                     }
-                    Text(lesson.exercisePromptFa, style = MaterialTheme.typography.bodyLarge, color = DeepBlue, fontWeight = FontWeight.Medium)
+                    Text(lesson.exercisePromptFa.toPersianDigits(), style = MaterialTheme.typography.bodyLarge, color = DeepBlue, fontWeight = FontWeight.Medium)
                     if (lesson.exerciseImageRes != null) {
                         TextbookImageCard(
                             resId = lesson.exerciseImageRes,
@@ -717,7 +811,7 @@ private fun LessonDetailContent(
                         )
                     }
                     if (showHint) {
-                        Text("💡 ${lesson.exerciseHintFa}", style = MaterialTheme.typography.bodySmall, color = DeepBlue)
+                        Text("💡 ${lesson.exerciseHintFa.toPersianDigits()}", style = MaterialTheme.typography.bodySmall, color = DeepBlue)
                     }
                     lesson.exerciseOptions.forEachIndexed { idx, opt ->
                         val picked = selectedOption == idx
@@ -840,6 +934,96 @@ private fun LessonDetailContent(
                     color = PureWhite,
                     style = MaterialTheme.typography.labelLarge
                 )
+            }
+
+            // Dedicated Offline HTML5 Educational Game for this lesson
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onPlayGame)
+                    .testTag("lesson_play_game_button"),
+                color = TurquoiseSoft,
+                border = BorderStroke(1.5.dp, Turquoise)
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Turquoise),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SportsEsports,
+                            contentDescription = "بازی اختصاصی این درس",
+                            tint = PureWhite,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "بازی اختصاصی این درس • ${gameMeta?.typeLabelFa ?: "چالش تعاملی"}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = DeepBlue,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${gameMeta?.gameTitleFa?.takeIf { it.isNotBlank() } ?: lesson.titleFa} (${(gameMeta?.stageCount ?: 3).toPersianDigits()} مرحله آفلاین)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+
+            // Dedicated 2-page A4 Printable PDF Worksheet for this lesson
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onOpenWorksheet)
+                    .testTag("lesson_open_worksheet_button"),
+                color = GoldenSoft,
+                border = BorderStroke(1.2.dp, GoldenDeep.copy(alpha = 0.55f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(DeepBlue),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Description,
+                            contentDescription = "کاربرگ PDF این درس",
+                            tint = GoldenYellow,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "کاربرگ آموزشی چاپی این درس (۲ صفحه A4)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = DeepBlue,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "پیش‌نمایش آفلاین PDF با ۸ نوع تمرین و دانلود",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
             }
 
             Surface(

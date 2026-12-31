@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Flaky
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Spellcheck
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -115,6 +116,7 @@ fun GamesScreen(
     initialQuizChapterTag: String? = null,
     onClearInitialQuiz: () -> Unit,
     onQuizCompleted: (modeTitle: String, subjectId: SubjectId, score: Int, total: Int, xp: Int, stars: Int, bestStreak: Int, bonusXp: Int) -> Unit,
+    onOpenLessonGamesBrowser: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var activeMode by remember(initialQuizSubjectId, initialQuizChapterTag) {
@@ -236,7 +238,8 @@ fun GamesScreen(
             null -> {
                 GamesHubContent(
                     uiState = uiState,
-                    onSelectMode = { activeMode = it }
+                    onSelectMode = { activeMode = it },
+                    onOpenLessonGamesBrowser = onOpenLessonGamesBrowser
                 )
             }
         }
@@ -246,7 +249,8 @@ fun GamesScreen(
 @Composable
 private fun GamesHubContent(
     uiState: PanjomestanUiState,
-    onSelectMode: (GameMode) -> Unit
+    onSelectMode: (GameMode) -> Unit,
+    onOpenLessonGamesBrowser: () -> Unit
 ) {
     val profile = uiState.profile
     val weekly = uiState.weeklyChallenge
@@ -279,9 +283,9 @@ private fun GamesHubContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    StatBadgePill(Icons.Rounded.Star, "${profile.totalStars} ستاره", GoldenDeep, GoldenSoft, Modifier.weight(1f))
-                    StatBadgePill(Icons.Rounded.Bolt, "${profile.totalXp} XP", Turquoise, TurquoiseSoft, Modifier.weight(1f))
-                    StatBadgePill(Icons.Rounded.LocalFireDepartment, "${profile.streakDays} روز", AdventureOrange, AdventureOrangeSoft, Modifier.weight(1f))
+                    StatBadgePill(Icons.Rounded.Star, "${profile.totalStars.toPersianDigits()} ستاره", GoldenDeep, GoldenSoft, Modifier.weight(1f))
+                    StatBadgePill(Icons.Rounded.Bolt, "${profile.totalXp.toPersianDigits()} XP", Turquoise, TurquoiseSoft, Modifier.weight(1f))
+                    StatBadgePill(Icons.Rounded.LocalFireDepartment, "${profile.streakDays.toPersianDigits()} روز", AdventureOrange, AdventureOrangeSoft, Modifier.weight(1f))
                 }
             }
 
@@ -303,9 +307,9 @@ private fun GamesHubContent(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = GoldenYellow)
-                                Text(weekly.titleFa, style = MaterialTheme.typography.titleMedium, color = PureWhite, fontWeight = FontWeight.Bold)
+                                Text(weekly.titleFa.toPersianDigits(), style = MaterialTheme.typography.titleMedium, color = PureWhite, fontWeight = FontWeight.Bold)
                             }
-                            Text(weekly.subtitleFa, style = MaterialTheme.typography.bodySmall, color = PureWhite.copy(alpha = 0.9f))
+                            Text(weekly.subtitleFa.toPersianDigits(), style = MaterialTheme.typography.bodySmall, color = PureWhite.copy(alpha = 0.9f))
                             LinearProgressIndicator(
                                 progress = { weekly.progress.toFloat() / weekly.target.toFloat() },
                                 modifier = Modifier
@@ -331,6 +335,56 @@ private fun GamesHubContent(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Dedicated 98 Offline Lesson Games Hub (All 6 Textbooks)
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(onClick = onOpenLessonGamesBrowser)
+                        .testTag("open_all_lesson_games_card"),
+                    shape = RoundedCornerShape(22.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Brush.horizontalGradient(listOf(Turquoise, DeepBlue)))
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(PureWhite.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SportsEsports,
+                                contentDescription = "بازی‌های اختصاصی درس‌ها",
+                                tint = GoldenYellow,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "بازی‌های اختصاصی تمام درس‌ها (${SeedContent.allLessons.size.toPersianDigits()} بازی)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = PureWhite,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "هر ۶ کتاب درسی • ۸ سبک بازی آفلاین (حافظه، تطبیق، کلمه، جورچین و...)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PureWhite.copy(alpha = 0.9f)
+                            )
                         }
                     }
                 }
@@ -502,7 +556,7 @@ private fun QuizGameView(
                             )
                         }
                         Text(
-                            text = question.promptFa,
+                            text = question.promptFa.toPersianDigits(),
                             style = MaterialTheme.typography.titleMedium,
                             color = DeepBlue,
                             fontWeight = FontWeight.Bold
@@ -510,7 +564,7 @@ private fun QuizGameView(
                         if (question.formulaImageRes != null) {
                             TextbookImageCard(
                                 resId = question.formulaImageRes,
-                                captionFa = question.formulaImageCaptionFa
+                                captionFa = question.formulaImageCaptionFa?.toPersianDigits()
                             )
                         }
                         if (!question.mathFormula.isNullOrBlank()) {
@@ -953,7 +1007,7 @@ private fun WordBuilderGameView(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text("سرنخ یوزی:", style = MaterialTheme.typography.labelLarge, color = SubjectPersianColor, fontWeight = FontWeight.Bold)
-                    Text(puzzle.clueFa, style = MaterialTheme.typography.titleMedium, color = DeepBlue, fontWeight = FontWeight.Bold)
+                    Text(puzzle.clueFa.toPersianDigits(), style = MaterialTheme.typography.titleMedium, color = DeepBlue, fontWeight = FontWeight.Bold)
                     Text(
                         text = "تعداد حرف: ${puzzle.answerFa.length.toPersianDigits()} حرف",
                         style = MaterialTheme.typography.bodySmall,

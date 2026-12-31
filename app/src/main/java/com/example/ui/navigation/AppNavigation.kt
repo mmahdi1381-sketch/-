@@ -28,12 +28,17 @@ import com.example.ui.components.CelebrationDialog
 import com.example.ui.components.MainTab
 import com.example.ui.components.PanjomestanBottomBar
 import com.example.ui.components.YooziVoiceOverlayBar
+import com.example.cinema.CinemaVideoItem
 import com.example.ui.screens.AdventureMapScreen
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.CinemaPlayerScreen
+import com.example.ui.screens.CinemaScreen
 import com.example.ui.screens.ContactUsScreen
 import com.example.ui.screens.GamesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LearnScreen
+import com.example.ui.screens.LessonGameWebViewScreen
+import com.example.ui.screens.LessonGamesBrowserScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.OnboardingScreen
@@ -41,17 +46,22 @@ import com.example.ui.screens.ParentDashboardScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplashScreen
+import androidx.compose.ui.platform.LocalContext
 import com.example.ui.screens.TeacherDashboardScreen
+import com.example.ui.screens.WorksheetPreviewScreen
+import com.example.ui.screens.WorksheetsScreen
 import com.example.ui.theme.WarmCream
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.PanjomestanUiState
+import com.example.worksheets.WorksheetContent
+import com.example.worksheets.WorksheetRepository
 
 private enum class RootDestination {
     SPLASH, ONBOARDING, AUTH, MAIN
 }
 
 private enum class OverlayScreen {
-    NONE, LIBRARY, PARENT, TEACHER, NOTIFICATIONS, SETTINGS, CONTACT
+    NONE, LIBRARY, PARENT, TEACHER, NOTIFICATIONS, SETTINGS, CONTACT, LESSON_GAMES_BROWSER, CINEMA, WORKSHEETS
 }
 
 @Composable
@@ -68,9 +78,13 @@ fun PanjomestanRoot(
     var pendingLesson by remember { mutableStateOf<LessonModel?>(null) }
     var pendingQuizSubjectId by remember { mutableStateOf<SubjectId?>(null) }
     var pendingQuizChapterTag by remember { mutableStateOf<String?>(null) }
+    var activeGameLesson by remember { mutableStateOf<LessonModel?>(null) }
+    var activeCinemaItem by remember { mutableStateOf<CinemaVideoItem?>(null) }
+    var activePreviewWorksheet by remember { mutableStateOf<WorksheetContent?>(null) }
+    val appContext = LocalContext.current
 
     // Back from non-home tabs returns to Home when no overlay is open
-    BackHandler(enabled = root == RootDestination.MAIN && overlay == OverlayScreen.NONE && currentTab != MainTab.HOME) {
+    BackHandler(enabled = root == RootDestination.MAIN && activeGameLesson == null && activeCinemaItem == null && activePreviewWorksheet == null && overlay == OverlayScreen.NONE && currentTab != MainTab.HOME) {
         currentTab = MainTab.HOME
     }
 
@@ -134,7 +148,7 @@ fun PanjomestanRoot(
                     containerColor = WarmCream,
                     contentWindowInsets = WindowInsets.statusBars,
                     floatingActionButton = {
-                        if (overlay == OverlayScreen.NONE) {
+                        if (overlay == OverlayScreen.NONE && activeGameLesson == null && activeCinemaItem == null && activePreviewWorksheet == null) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -156,7 +170,7 @@ fun PanjomestanRoot(
                         }
                     },
                     bottomBar = {
-                        if (overlay == OverlayScreen.NONE) {
+                        if (overlay == OverlayScreen.NONE && activeGameLesson == null && activeCinemaItem == null && activePreviewWorksheet == null) {
                             PanjomestanBottomBar(
                                 currentTab = currentTab,
                                 onSelectTab = { tab ->
@@ -182,7 +196,8 @@ fun PanjomestanRoot(
                                 onToggleBookmark = viewModel::toggleBookmark,
                                 onRecordView = viewModel::recordResourceView,
                                 onLoadWordPressPosts = { viewModel.loadWordPressPosts(forceRefresh = false) },
-                                onRefreshWordPressPosts = { viewModel.loadWordPressPosts(forceRefresh = true) }
+                                onRefreshWordPressPosts = { viewModel.loadWordPressPosts(forceRefresh = true) },
+                                onOpenWorksheets = { overlay = OverlayScreen.WORKSHEETS }
                             )
 
                             OverlayScreen.PARENT -> ParentDashboardScreen(
@@ -213,6 +228,21 @@ fun PanjomestanRoot(
 
                             OverlayScreen.CONTACT -> ContactUsScreen(
                                 onBack = { overlay = OverlayScreen.NONE }
+                            )
+
+                            OverlayScreen.LESSON_GAMES_BROWSER -> LessonGamesBrowserScreen(
+                                onBack = { overlay = OverlayScreen.NONE },
+                                onPlayLessonGame = { lesson -> activeGameLesson = lesson }
+                            )
+
+                            OverlayScreen.CINEMA -> CinemaScreen(
+                                onBack = { overlay = OverlayScreen.NONE },
+                                onPlayItem = { item -> activeCinemaItem = item }
+                            )
+
+                            OverlayScreen.WORKSHEETS -> WorksheetsScreen(
+                                onBack = { overlay = OverlayScreen.NONE },
+                                onPreviewWorksheet = { ws -> activePreviewWorksheet = ws }
                             )
 
                             OverlayScreen.SETTINGS -> SettingsScreen(
@@ -253,6 +283,8 @@ fun PanjomestanRoot(
                                             currentTab = MainTab.LEARN
                                         },
                                         onOpenGames = { currentTab = MainTab.GAMES },
+                                        onOpenCinema = { overlay = OverlayScreen.CINEMA },
+                                        onOpenWorksheets = { overlay = OverlayScreen.WORKSHEETS },
                                         onOpenLibrary = { overlay = OverlayScreen.LIBRARY },
                                         onOpenNotifications = { overlay = OverlayScreen.NOTIFICATIONS },
                                         onOpenMap = { currentTab = MainTab.MAP }
@@ -277,7 +309,14 @@ fun PanjomestanRoot(
                                             pendingQuizChapterTag = chapterId
                                             currentTab = MainTab.GAMES
                                         },
-                                        onOpenLibrary = { overlay = OverlayScreen.LIBRARY }
+                                        onOpenLibrary = { overlay = OverlayScreen.LIBRARY },
+                                        onPlayLessonGame = { lesson -> activeGameLesson = lesson },
+                                        onOpenCinema = { overlay = OverlayScreen.CINEMA },
+                                        onPlayCinemaItem = { item -> activeCinemaItem = item },
+                                        onOpenWorksheets = { overlay = OverlayScreen.WORKSHEETS },
+                                        onOpenLessonWorksheet = { lesson ->
+                                            activePreviewWorksheet = WorksheetRepository.buildForLesson(appContext, lesson)
+                                        }
                                     )
 
                                     MainTab.GAMES -> GamesScreen(
@@ -288,7 +327,8 @@ fun PanjomestanRoot(
                                             pendingQuizSubjectId = null
                                             pendingQuizChapterTag = null
                                         },
-                                        onQuizCompleted = viewModel::recordQuizResult
+                                        onQuizCompleted = viewModel::recordQuizResult,
+                                        onOpenLessonGamesBrowser = { overlay = OverlayScreen.LESSON_GAMES_BROWSER }
                                     )
 
                                     MainTab.MAP -> AdventureMapScreen(
@@ -313,11 +353,49 @@ fun PanjomestanRoot(
                                 }
                             }
                         }
-                        YooziVoiceOverlayBar(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 4.dp)
-                        )
+                        activeGameLesson?.let { gameLesson ->
+                            LessonGameWebViewScreen(
+                                lesson = gameLesson,
+                                soundEnabled = uiState.profile.soundEnabled,
+                                onBack = { activeGameLesson = null },
+                                onGameCompleted = { title, subjectId, score, total, xp, stars, bestStreak, bonusXp ->
+                                    viewModel.recordQuizResult(
+                                        modeTitleFa = title,
+                                        subjectId = subjectId,
+                                        score = score,
+                                        total = total,
+                                        xpEarned = xp,
+                                        starsEarned = stars,
+                                        bestStreak = bestStreak,
+                                        bonusXp = bonusXp
+                                    )
+                                }
+                            )
+                        }
+                        activeCinemaItem?.let { cinemaItem ->
+                            CinemaPlayerScreen(
+                                item = cinemaItem,
+                                initialSoundEnabled = uiState.profile.soundEnabled,
+                                onBack = { activeCinemaItem = null },
+                                onOpenLessonGame = { lesson ->
+                                    activeCinemaItem = null
+                                    activeGameLesson = lesson
+                                }
+                            )
+                        }
+                        activePreviewWorksheet?.let { ws ->
+                            WorksheetPreviewScreen(
+                                worksheet = ws,
+                                onBack = { activePreviewWorksheet = null }
+                            )
+                        }
+                        if (activeGameLesson == null && activeCinemaItem == null && activePreviewWorksheet == null) {
+                            YooziVoiceOverlayBar(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 4.dp)
+                            )
+                        }
                     }
                 }
             }

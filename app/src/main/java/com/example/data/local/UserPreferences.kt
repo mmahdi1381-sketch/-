@@ -15,8 +15,24 @@ import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
 private val Context.panjomestanDataStore by preferencesDataStore(name = "panjomestan_prefs")
+
+data class ProgressAwardResult(
+    val newStreakDays: Int,
+    val streakIncreased: Boolean,
+    val dailyXpToday: Int,
+    val dailyGoalXp: Int = UserProfile.DAILY_STREAK_XP_GOAL
+)
+
+private data class ResolvedStreak(
+    val effectiveStreak: Int,
+    val dailyXpToday: Int,
+    val achievedToday: Boolean
+)
 
 class UserPreferences(private val context: Context) {
     private object Keys {
@@ -31,6 +47,9 @@ class UserPreferences(private val context: Context) {
         val TOTAL_XP = intPreferencesKey("total_xp")
         val TOTAL_STARS = intPreferencesKey("total_stars")
         val STREAK_DAYS = intPreferencesKey("streak_days")
+        val DAILY_XP_TODAY = intPreferencesKey("daily_xp_today")
+        val DAILY_XP_DATE_KEY = stringPreferencesKey("daily_xp_date_key")
+        val LAST_STREAK_DATE_KEY = stringPreferencesKey("last_streak_date_key")
         val LEARNING_MINUTES = intPreferencesKey("learning_minutes_today")
         val PARENT_PIN = stringPreferencesKey("parent_pin")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
@@ -43,6 +62,14 @@ class UserPreferences(private val context: Context) {
     val userProfileFlow: Flow<UserProfile> = context.panjomestanDataStore.data.map { prefs ->
         val role = prefs[Keys.ROLE]?.let { runCatching { UserRole.valueOf(it) }.getOrNull() }
             ?: UserRole.STUDENT
+        val today = todayDayKey()
+        val resolved = resolveEffectiveStreak(
+            storedStreak = prefs[Keys.STREAK_DAYS],
+            dailyXpStored = prefs[Keys.DAILY_XP_TODAY] ?: 0,
+            dailyXpDateKey = prefs[Keys.DAILY_XP_DATE_KEY].orEmpty(),
+            lastStreakDateKey = prefs[Keys.LAST_STREAK_DATE_KEY].orEmpty(),
+            todayKey = today
+        )
         UserProfile(
             id = prefs[Keys.ACTIVE_ACCOUNT_ID] ?: "local_student_1",
             displayName = prefs[Keys.DISPLAY_NAME] ?: "آرش",
@@ -53,7 +80,10 @@ class UserPreferences(private val context: Context) {
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             totalXp = prefs[Keys.TOTAL_XP] ?: 180,
             totalStars = prefs[Keys.TOTAL_STARS] ?: 48,
-            streakDays = prefs[Keys.STREAK_DAYS] ?: 4,
+            streakDays = resolved.effectiveStreak,
+            dailyXpToday = resolved.dailyXpToday,
+            dailyStreakGoalXp = UserProfile.DAILY_STREAK_XP_GOAL,
+            dailyStreakAchievedToday = resolved.achievedToday,
             learningMinutesToday = prefs[Keys.LEARNING_MINUTES] ?: 25,
             parentPin = prefs[Keys.PARENT_PIN] ?: "1234",
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
@@ -116,6 +146,9 @@ class UserPreferences(private val context: Context) {
                         totalXp = prefs[Keys.TOTAL_XP] ?: accounts[prevIdx].totalXp,
                         totalStars = prefs[Keys.TOTAL_STARS] ?: accounts[prevIdx].totalStars,
                         streakDays = prefs[Keys.STREAK_DAYS] ?: accounts[prevIdx].streakDays,
+                        dailyXpToday = prefs[Keys.DAILY_XP_TODAY] ?: accounts[prevIdx].dailyXpToday,
+                        dailyXpDateKey = prefs[Keys.DAILY_XP_DATE_KEY] ?: accounts[prevIdx].dailyXpDateKey,
+                        lastStreakDateKey = prefs[Keys.LAST_STREAK_DATE_KEY] ?: accounts[prevIdx].lastStreakDateKey,
                         learningMinutesToday = prefs[Keys.LEARNING_MINUTES] ?: accounts[prevIdx].learningMinutesToday,
                         completedLessonIds = previousCompletedLessons,
                         lastActiveMillis = System.currentTimeMillis()
@@ -149,7 +182,10 @@ class UserPreferences(private val context: Context) {
                     passwordHash = hashed,
                     totalXp = 0,
                     totalStars = 0,
-                    streakDays = 1,
+                    streakDays = 0,
+                    dailyXpToday = 0,
+                    dailyXpDateKey = todayDayKey(),
+                    lastStreakDateKey = "",
                     learningMinutesToday = 0,
                     completedLessonIds = emptySet(),
                     lastActiveMillis = System.currentTimeMillis()
@@ -172,6 +208,9 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.TOTAL_XP] = activeAccount.totalXp
             prefs[Keys.TOTAL_STARS] = activeAccount.totalStars
             prefs[Keys.STREAK_DAYS] = activeAccount.streakDays
+            prefs[Keys.DAILY_XP_TODAY] = activeAccount.dailyXpToday
+            prefs[Keys.DAILY_XP_DATE_KEY] = activeAccount.dailyXpDateKey
+            prefs[Keys.LAST_STREAK_DATE_KEY] = activeAccount.lastStreakDateKey
             prefs[Keys.LEARNING_MINUTES] = activeAccount.learningMinutesToday
             prefs[Keys.SAVED_ACCOUNTS_JSON] = encodeAccounts(accounts)
         }
@@ -199,6 +238,9 @@ class UserPreferences(private val context: Context) {
                         totalXp = prefs[Keys.TOTAL_XP] ?: accounts[prevIdx].totalXp,
                         totalStars = prefs[Keys.TOTAL_STARS] ?: accounts[prevIdx].totalStars,
                         streakDays = prefs[Keys.STREAK_DAYS] ?: accounts[prevIdx].streakDays,
+                        dailyXpToday = prefs[Keys.DAILY_XP_TODAY] ?: accounts[prevIdx].dailyXpToday,
+                        dailyXpDateKey = prefs[Keys.DAILY_XP_DATE_KEY] ?: accounts[prevIdx].dailyXpDateKey,
+                        lastStreakDateKey = prefs[Keys.LAST_STREAK_DATE_KEY] ?: accounts[prevIdx].lastStreakDateKey,
                         learningMinutesToday = prefs[Keys.LEARNING_MINUTES] ?: accounts[prevIdx].learningMinutesToday,
                         completedLessonIds = previousCompletedLessons
                     )
@@ -219,6 +261,9 @@ class UserPreferences(private val context: Context) {
                 prefs[Keys.TOTAL_XP] = target.totalXp
                 prefs[Keys.TOTAL_STARS] = target.totalStars
                 prefs[Keys.STREAK_DAYS] = target.streakDays
+                prefs[Keys.DAILY_XP_TODAY] = target.dailyXpToday
+                prefs[Keys.DAILY_XP_DATE_KEY] = target.dailyXpDateKey
+                prefs[Keys.LAST_STREAK_DATE_KEY] = target.lastStreakDateKey
                 prefs[Keys.LEARNING_MINUTES] = target.learningMinutesToday
                 prefs[Keys.SAVED_ACCOUNTS_JSON] = encodeAccounts(accounts)
             }
@@ -260,7 +305,10 @@ class UserPreferences(private val context: Context) {
             val avatarIndex = prefs[Keys.AVATAR_INDEX] ?: 0
             val totalXp = prefs[Keys.TOTAL_XP] ?: 0
             val totalStars = prefs[Keys.TOTAL_STARS] ?: 0
-            val streakDays = prefs[Keys.STREAK_DAYS] ?: 1
+            val streakDays = prefs[Keys.STREAK_DAYS] ?: 0
+            val dailyXpToday = prefs[Keys.DAILY_XP_TODAY] ?: 0
+            val dailyXpDateKey = prefs[Keys.DAILY_XP_DATE_KEY].orEmpty()
+            val lastStreakDateKey = prefs[Keys.LAST_STREAK_DATE_KEY].orEmpty()
             val learningMinutes = prefs[Keys.LEARNING_MINUTES] ?: 0
 
             val idx = accounts.indexOfFirst { it.id == activeId }
@@ -273,6 +321,9 @@ class UserPreferences(private val context: Context) {
                     totalXp = totalXp,
                     totalStars = totalStars,
                     streakDays = streakDays,
+                    dailyXpToday = dailyXpToday,
+                    dailyXpDateKey = dailyXpDateKey,
+                    lastStreakDateKey = lastStreakDateKey,
                     learningMinutesToday = learningMinutes,
                     completedLessonIds = completedLessonIds,
                     lastActiveMillis = System.currentTimeMillis()
@@ -289,6 +340,9 @@ class UserPreferences(private val context: Context) {
                         totalXp = totalXp,
                         totalStars = totalStars,
                         streakDays = streakDays,
+                        dailyXpToday = dailyXpToday,
+                        dailyXpDateKey = dailyXpDateKey,
+                        lastStreakDateKey = lastStreakDateKey,
                         learningMinutesToday = learningMinutes,
                         completedLessonIds = completedLessonIds,
                         lastActiveMillis = System.currentTimeMillis()
@@ -312,14 +366,72 @@ class UserPreferences(private val context: Context) {
         context.panjomestanDataStore.edit { it[Keys.ROLE] = role.name }
     }
 
-    suspend fun awardProgress(xp: Int, stars: Int, addedMinutes: Int = 0) {
-        context.panjomestanDataStore.edit {
-            it[Keys.TOTAL_XP] = (it[Keys.TOTAL_XP] ?: 0) + xp
-            it[Keys.TOTAL_STARS] = (it[Keys.TOTAL_STARS] ?: 0) + stars
-            if (addedMinutes > 0) {
-                it[Keys.LEARNING_MINUTES] = (it[Keys.LEARNING_MINUTES] ?: 0) + addedMinutes
+    suspend fun syncDailyStreakState() {
+        val today = todayDayKey()
+        context.panjomestanDataStore.edit { prefs ->
+            val storedDate = prefs[Keys.DAILY_XP_DATE_KEY].orEmpty()
+            val storedStreak = prefs[Keys.STREAK_DAYS]
+            val resolved = resolveEffectiveStreak(
+                storedStreak = storedStreak,
+                dailyXpStored = prefs[Keys.DAILY_XP_TODAY] ?: 0,
+                dailyXpDateKey = storedDate,
+                lastStreakDateKey = prefs[Keys.LAST_STREAK_DATE_KEY].orEmpty(),
+                todayKey = today
+            )
+            if (storedDate != today) {
+                prefs[Keys.DAILY_XP_DATE_KEY] = today
+                prefs[Keys.DAILY_XP_TODAY] = 0
+                prefs[Keys.LEARNING_MINUTES] = 0
+            }
+            if (storedStreak != resolved.effectiveStreak) {
+                prefs[Keys.STREAK_DAYS] = resolved.effectiveStreak
             }
         }
+    }
+
+    suspend fun awardProgress(xp: Int, stars: Int, addedMinutes: Int = 0): ProgressAwardResult {
+        val safeXp = xp.coerceAtLeast(0)
+        val safeStars = stars.coerceAtLeast(0)
+        val today = todayDayKey()
+        var result = ProgressAwardResult(
+            newStreakDays = 0,
+            streakIncreased = false,
+            dailyXpToday = 0
+        )
+        context.panjomestanDataStore.edit { prefs ->
+            val previousDate = prefs[Keys.DAILY_XP_DATE_KEY].orEmpty()
+            val resolved = resolveEffectiveStreak(
+                storedStreak = prefs[Keys.STREAK_DAYS],
+                dailyXpStored = prefs[Keys.DAILY_XP_TODAY] ?: 0,
+                dailyXpDateKey = previousDate,
+                lastStreakDateKey = prefs[Keys.LAST_STREAK_DATE_KEY].orEmpty(),
+                todayKey = today
+            )
+            val newDailyXp = resolved.dailyXpToday + safeXp
+            val shouldIncreaseStreak = !resolved.achievedToday && newDailyXp >= UserProfile.DAILY_STREAK_XP_GOAL
+            val newStreakDays = if (shouldIncreaseStreak) resolved.effectiveStreak + 1 else resolved.effectiveStreak
+
+            prefs[Keys.TOTAL_XP] = (prefs[Keys.TOTAL_XP] ?: 0) + safeXp
+            prefs[Keys.TOTAL_STARS] = (prefs[Keys.TOTAL_STARS] ?: 0) + safeStars
+            prefs[Keys.DAILY_XP_DATE_KEY] = today
+            prefs[Keys.DAILY_XP_TODAY] = newDailyXp
+            prefs[Keys.STREAK_DAYS] = newStreakDays
+            if (shouldIncreaseStreak) {
+                prefs[Keys.LAST_STREAK_DATE_KEY] = today
+            }
+            if (addedMinutes > 0) {
+                val baseMinutes = if (previousDate == today) (prefs[Keys.LEARNING_MINUTES] ?: 0) else 0
+                prefs[Keys.LEARNING_MINUTES] = baseMinutes + addedMinutes
+            }
+
+            result = ProgressAwardResult(
+                newStreakDays = newStreakDays,
+                streakIncreased = shouldIncreaseStreak,
+                dailyXpToday = newDailyXp,
+                dailyGoalXp = UserProfile.DAILY_STREAK_XP_GOAL
+            )
+        }
+        return result
     }
 
     suspend fun updateSettings(
@@ -349,6 +461,78 @@ class UserPreferences(private val context: Context) {
     }
 
     companion object {
+        fun todayDayKey(nowMillis: Long = System.currentTimeMillis()): String {
+            val cal = Calendar.getInstance()
+            cal.timeInMillis = nowMillis
+            val year = cal.get(Calendar.YEAR)
+            val month = cal.get(Calendar.MONTH) + 1
+            val day = cal.get(Calendar.DAY_OF_MONTH)
+            return String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+        }
+
+        private fun parseDayIndex(dayKey: String): Long? {
+            val parts = dayKey.split("-")
+            if (parts.size != 3) return null
+            val year = parts[0].toIntOrNull() ?: return null
+            val month = parts[1].toIntOrNull() ?: return null
+            val day = parts[2].toIntOrNull() ?: return null
+            if (month !in 1..12 || day !in 1..31) return null
+            val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                clear()
+                set(year, month - 1, day, 0, 0, 0)
+            }
+            return utcCal.timeInMillis / 86_400_000L
+        }
+
+        internal fun daysBetween(fromKey: String, toKey: String): Int? {
+            val fromIdx = parseDayIndex(fromKey) ?: return null
+            val toIdx = parseDayIndex(toKey) ?: return null
+            return (toIdx - fromIdx).toInt()
+        }
+
+        private fun resolveEffectiveStreak(
+            storedStreak: Int?,
+            dailyXpStored: Int,
+            dailyXpDateKey: String,
+            lastStreakDateKey: String,
+            todayKey: String
+        ): ResolvedStreak {
+            val dailyXpToday = if (dailyXpDateKey == todayKey) dailyXpStored.coerceAtLeast(0) else 0
+            val baseStreak = (storedStreak ?: 0).coerceAtLeast(0)
+
+            if (lastStreakDateKey.isBlank()) {
+                return ResolvedStreak(
+                    effectiveStreak = baseStreak,
+                    dailyXpToday = dailyXpToday,
+                    achievedToday = false
+                )
+            }
+
+            val diff = daysBetween(lastStreakDateKey, todayKey)
+            return when {
+                diff == null -> ResolvedStreak(
+                    effectiveStreak = baseStreak,
+                    dailyXpToday = dailyXpToday,
+                    achievedToday = false
+                )
+                diff <= 0 -> ResolvedStreak(
+                    effectiveStreak = baseStreak.coerceAtLeast(1),
+                    dailyXpToday = dailyXpToday,
+                    achievedToday = true
+                )
+                diff == 1 -> ResolvedStreak(
+                    effectiveStreak = baseStreak,
+                    dailyXpToday = dailyXpToday,
+                    achievedToday = false
+                )
+                else -> ResolvedStreak(
+                    effectiveStreak = 0,
+                    dailyXpToday = dailyXpToday,
+                    achievedToday = false
+                )
+            }
+        }
+
         fun normalizeId(raw: String): String =
             raw.trim().lowercase().replace(Regex("\\s+"), "_")
 
@@ -372,6 +556,9 @@ class UserPreferences(private val context: Context) {
                     put("totalXp", acc.totalXp)
                     put("totalStars", acc.totalStars)
                     put("streakDays", acc.streakDays)
+                    put("dailyXpToday", acc.dailyXpToday)
+                    put("dailyXpDateKey", acc.dailyXpDateKey)
+                    put("lastStreakDateKey", acc.lastStreakDateKey)
                     put("learningMinutesToday", acc.learningMinutesToday)
                     put("lastActiveMillis", acc.lastActiveMillis)
                     put("completedLessonIds", JSONArray(acc.completedLessonIds.toList()))
@@ -409,7 +596,10 @@ class UserPreferences(private val context: Context) {
                                 passwordHash = obj.optString("passwordHash", ""),
                                 totalXp = obj.optInt("totalXp", 0),
                                 totalStars = obj.optInt("totalStars", 0),
-                                streakDays = obj.optInt("streakDays", 1),
+                                streakDays = obj.optInt("streakDays", 0),
+                                dailyXpToday = obj.optInt("dailyXpToday", 0),
+                                dailyXpDateKey = obj.optString("dailyXpDateKey", ""),
+                                lastStreakDateKey = obj.optString("lastStreakDateKey", ""),
                                 learningMinutesToday = obj.optInt("learningMinutesToday", 0),
                                 completedLessonIds = lessonsSet,
                                 lastActiveMillis = obj.optLong("lastActiveMillis", 0L)

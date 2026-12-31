@@ -50,7 +50,10 @@ data class UserProfile(
     val onboardingCompleted: Boolean = false,
     val totalXp: Int = 180,
     val totalStars: Int = 48,
-    val streakDays: Int = 4,
+    val streakDays: Int = 0,
+    val dailyXpToday: Int = 0,
+    val dailyStreakGoalXp: Int = DAILY_STREAK_XP_GOAL,
+    val dailyStreakAchievedToday: Boolean = false,
     val learningMinutesToday: Int = 25,
     val parentPin: String = "1234",
     val notificationsEnabled: Boolean = true,
@@ -62,6 +65,14 @@ data class UserProfile(
     val level: Int get() = (totalXp / 150) + 1
     val xpInCurrentLevel: Int get() = totalXp % 150
     val levelProgress: Float get() = (xpInCurrentLevel / 150f).coerceIn(0f, 1f)
+    val dailyStreakProgress: Float
+        get() = if (dailyStreakGoalXp <= 0) 1f else (dailyXpToday.toFloat() / dailyStreakGoalXp.toFloat()).coerceIn(0f, 1f)
+    val remainingXpForStreak: Int
+        get() = (dailyStreakGoalXp - dailyXpToday).coerceAtLeast(0)
+
+    companion object {
+        const val DAILY_STREAK_XP_GOAL = 50
+    }
 }
 
 @Immutable
@@ -73,10 +84,13 @@ data class SavedAccount(
     val role: UserRole,
     val avatarIndex: Int,
     val passwordHash: String = "",
-    val totalXp: Int = 180,
-    val totalStars: Int = 48,
-    val streakDays: Int = 4,
-    val learningMinutesToday: Int = 25,
+    val totalXp: Int = 0,
+    val totalStars: Int = 0,
+    val streakDays: Int = 0,
+    val dailyXpToday: Int = 0,
+    val dailyXpDateKey: String = "",
+    val lastStreakDateKey: String = "",
+    val learningMinutesToday: Int = 0,
     val completedLessonIds: Set<String> = emptySet(),
     val lastActiveMillis: Long = System.currentTimeMillis()
 ) {

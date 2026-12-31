@@ -87,7 +87,7 @@ fun TextbookImageCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = captionFa ?: "تصویر اصلی از کتاب ریاضی پنجم",
+                    text = (captionFa ?: "تصویر اصلی از کتاب ریاضی پنجم").toPersianDigits(),
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary,
                     textAlign = TextAlign.Start,
@@ -126,7 +126,7 @@ fun TextbookImageCard(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = captionFa ?: "تصویر کتاب درسی",
+                            text = (captionFa ?: "تصویر کتاب درسی").toPersianDigits(),
                             style = MaterialTheme.typography.titleSmall,
                             color = DeepBlue,
                             fontWeight = FontWeight.Bold,

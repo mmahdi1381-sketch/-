@@ -578,7 +578,7 @@ fun YooziFeedbackCard(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = feedback.headlineFa,
+                                text = feedback.headlineFa.toPersianDigits(),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = titleColor,
                                 fontWeight = FontWeight.Bold
@@ -586,7 +586,7 @@ fun YooziFeedbackCard(
                         }
                         if (isCorrect) {
                             Text(
-                                text = feedback.subtitleFa,
+                                text = feedback.subtitleFa.toPersianDigits(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = DeepBlue.copy(alpha = 0.85f),
                                 fontWeight = FontWeight.Medium
@@ -631,7 +631,7 @@ fun YooziFeedbackCard(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = badge,
+                                        text = badge.toPersianDigits(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = PureWhite,
                                         fontWeight = FontWeight.Bold
@@ -706,7 +706,7 @@ fun YooziFeedbackCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = explanationFa,
+                                text = explanationFa.toPersianDigits(),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = DeepBlue
                             )
@@ -735,7 +735,7 @@ fun YooziFeedbackCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = feedback.subtitleFa,
+                            text = feedback.subtitleFa.toPersianDigits(),
                             style = MaterialTheme.typography.bodySmall,
                             color = DeepBlue.copy(alpha = 0.9f)
                         )
@@ -745,7 +745,7 @@ fun YooziFeedbackCard(
                 // Optional retry encouragement for in-lesson practice
                 if (!retryHintFa.isNullOrBlank()) {
                     Text(
-                        text = retryHintFa,
+                        text = retryHintFa.toPersianDigits(),
                         style = MaterialTheme.typography.labelMedium,
                         color = titleColor,
                         fontWeight = FontWeight.Bold,

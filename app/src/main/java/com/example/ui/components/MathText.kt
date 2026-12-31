@@ -85,7 +85,7 @@ fun MathExpressionCard(
         ) {
             if (!captionFa.isNullOrBlank()) {
                 Text(
-                    text = captionFa,
+                    text = captionFa.toPersianDigits(),
                     style = MaterialTheme.typography.labelSmall,
                     color = textColor.copy(alpha = 0.8f),
                     textAlign = TextAlign.Center

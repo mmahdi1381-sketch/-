@@ -5,6 +5,7 @@ import com.example.data.local.BookmarkEntity
 import com.example.data.local.LessonProgressEntity
 import com.example.data.local.PanjomestanDao
 import com.example.data.local.QuizAttemptEntity
+import com.example.data.local.ProgressAwardResult
 import com.example.data.local.RecentResourceEntity
 import com.example.data.local.TeacherAssignmentEntity
 import com.example.data.local.UserPreferences
@@ -38,12 +39,17 @@ class PanjomestanRepository(
 
     suspend fun ensureSeeded() {
         prefs.awaitInitialLoad()
+        prefs.syncDailyStreakState()
         if (dao.countNotifications() == 0) {
             SeedContent.initialNotifications.forEach { dao.insertNotification(it) }
         }
         if (dao.countAssignments() == 0) {
             SeedContent.initialAssignments.forEach { dao.insertAssignment(it) }
         }
+    }
+
+    suspend fun syncDailyStreakState() {
+        prefs.syncDailyStreakState()
     }
 
     suspend fun setOnboardingCompleted() = prefs.setOnboardingCompleted(true)
@@ -126,17 +132,18 @@ class PanjomestanRepository(
         alreadyCompleted: Boolean,
         bonusXp: Int = 0,
         bonusStars: Int = 0
-    ) {
+    ): ProgressAwardResult? {
         dao.markLessonCompleted(
             LessonProgressEntity(
                 lessonId = lesson.id,
                 subjectKey = lesson.subjectId.key
             )
         )
+        var awardResult: ProgressAwardResult? = null
         if (!alreadyCompleted) {
             val totalXp = lesson.xpReward + bonusXp
             val totalStars = lesson.starReward + bonusStars
-            prefs.awardProgress(
+            awardResult = prefs.awardProgress(
                 xp = totalXp,
                 stars = totalStars,
                 addedMinutes = lesson.estimatedMinutes
@@ -148,8 +155,18 @@ class PanjomestanRepository(
                     type = "lesson"
                 )
             )
+            if (awardResult.streakIncreased) {
+                dao.insertNotification(
+                    AppNotificationEntity(
+                        titleFa = "شعله روزشمار روشن شد!",
+                        messageFa = "امروز به ${awardResult.dailyGoalXp} امتیاز رسیدی و روزشمار متوالی تو به ${awardResult.newStreakDays} روز رسید!",
+                        type = "streak"
+                    )
+                )
+            }
         }
         prefs.saveActiveSnapshot(currentLessonIdsSnapshot())
+        return awardResult
     }
 
     suspend fun recordQuizResult(
@@ -159,7 +176,7 @@ class PanjomestanRepository(
         total: Int,
         xpEarned: Int,
         starsEarned: Int
-    ) {
+    ): ProgressAwardResult {
         dao.insertQuizAttempt(
             QuizAttemptEntity(
                 modeTitleFa = modeTitleFa,
@@ -169,7 +186,7 @@ class PanjomestanRepository(
                 starsEarned = starsEarned
             )
         )
-        prefs.awardProgress(xp = xpEarned, stars = starsEarned, addedMinutes = 5)
+        val awardResult = prefs.awardProgress(xp = xpEarned, stars = starsEarned, addedMinutes = 5)
         prefs.saveActiveSnapshot(currentLessonIdsSnapshot())
         dao.insertNotification(
             AppNotificationEntity(
@@ -178,6 +195,16 @@ class PanjomestanRepository(
                 type = "achievement"
             )
         )
+        if (awardResult.streakIncreased) {
+            dao.insertNotification(
+                AppNotificationEntity(
+                    titleFa = "شعله روزشمار روشن شد!",
+                    messageFa = "امروز به ${awardResult.dailyGoalXp} امتیاز رسیدی و روزشمار متوالی تو به ${awardResult.newStreakDays} روز رسید!",
+                    type = "streak"
+                )
+            )
+        }
+        return awardResult
     }
 
     suspend fun toggleBookmark(resourceId: String, currentlyBookmarked: Boolean) {

@@ -206,16 +206,17 @@ class YooziVoiceManager(
         }
     }
 
-    /** Automatically greets the student once per app session when entering Home. */
+    /** Automatically plays the welcome intro clip once per app session when a bundled clip exists. */
     fun speakWelcomeOnce(studentName: String? = null) {
         if (welcomePlayedThisSession || !soundEnabled) return
+        val path = audioCatalog.assetPathForId(YooziAudioCatalog.CLIP_WELCOME_MAIN) ?: return
         welcomePlayedThisSession = true
         speakWelcome(studentName)
+        Log.d(TAG, "Auto-played bundled welcome intro: $path")
     }
 
     fun speakWelcome(studentName: String? = null) {
         if (!soundEnabled) return
-        playSfx(YooziSfx.WELCOME)
         val greeting = if (!studentName.isNullOrBlank()) {
             "سلام ${studentName.trim()} جان! به پنجمستان خوش اومدی! " +
                 "من یوزی هستم، راهنمای یادگیری تو! " +
@@ -229,12 +230,11 @@ class YooziVoiceManager(
             texts = listOf(greeting),
             fallbackClipId = YooziAudioCatalog.CLIP_WELCOME_MAIN
         )
-        presentOfflineSpeech(subtitle = greeting, assetPaths = paths)
+        presentOfflineSpeech(subtitle = greeting, assetPaths = paths, silentIfMissing = true)
     }
 
     fun speakLessonIntro(lessonTitle: String, summary: String? = null) {
         if (!soundEnabled) return
-        playSfx(YooziSfx.LESSON)
         val cleanTitle = cleanForSpeech(lessonTitle)
         val text = if (!summary.isNullOrBlank()) {
             "به $cleanTitle خوش اومدی! ${cleanForSpeech(summary)}. بیا با هم یادش بگیریم!"
@@ -245,18 +245,17 @@ class YooziVoiceManager(
             texts = listOf(text),
             fallbackClipId = YooziAudioCatalog.CLIP_LESSON_INTRO_GENERIC
         )
-        presentOfflineSpeech(subtitle = text, assetPaths = paths)
+        presentOfflineSpeech(subtitle = text, assetPaths = paths, silentIfMissing = true)
     }
 
     fun speakHint(hint: String) {
         if (!soundEnabled) return
-        playSfx(YooziSfx.LESSON)
         val text = "راهنمایی یوزی: ${cleanForSpeech(hint)}"
         val paths = audioCatalog.resolveAssetPaths(
             texts = listOf(hint),
             fallbackClipId = YooziAudioCatalog.CLIP_HINT_GENERIC
         )
-        presentOfflineSpeech(subtitle = text, assetPaths = paths)
+        presentOfflineSpeech(subtitle = text, assetPaths = paths, silentIfMissing = true)
     }
 
     fun speakPositiveFeedback(headline: String, subtitle: String? = null, bonusText: String? = null) {
@@ -307,7 +306,11 @@ class YooziVoiceManager(
         presentOfflineSpeech(subtitle = cleaned, assetPaths = paths)
     }
 
-    private fun presentOfflineSpeech(subtitle: String, assetPaths: List<String>) {
+    private fun presentOfflineSpeech(
+        subtitle: String,
+        assetPaths: List<String>,
+        silentIfMissing: Boolean = false
+    ) {
         val cleaned = cleanForSpeech(subtitle)
         if (cleaned.isBlank()) return
 
@@ -317,15 +320,20 @@ class YooziVoiceManager(
             _isGenerating.value = false
             _usingCloudVoice.value = false
             _hasPersianVoice.value = audioCatalog.hasAnyBundledClips() || ttsReady
-            _currentSubtitle.value = cleaned
 
             if (assetPaths.isNotEmpty()) {
+                _currentSubtitle.value = cleaned
                 pendingAssetQueue.addAll(assetPaths)
                 _isSpeaking.value = true
                 playNextQueuedAsset()
+            } else if (silentIfMissing) {
+                // No local intro clip bundled for this section yet — stay completely silent.
+                setActualSpeakingDucking(false)
+                _isSpeaking.value = false
+                _currentSubtitle.value = null
             } else {
-                // Only play bundled generated clips; for sections without audio yet,
-                // keep the joyful SFX + caption cleanly with zero error and no mismatched TTS voice.
+                // Non-intro feedback without bundled clip yet: keep SFX + caption cleanly.
+                _currentSubtitle.value = cleaned
                 setActualSpeakingDucking(false)
                 _isSpeaking.value = true
                 scheduleSubtitleDismiss(durationMs = (cleaned.length * 75L).coerceIn(3000L, 12_000L))

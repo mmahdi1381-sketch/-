@@ -35,40 +35,58 @@ object SeedContent {
     val quizQuestions: List<QuizQuestion> = SeedQuizBank.quizQuestions +
         SeedMathExamsBank.chapterExamQuestions +
         SeedMathExamsExtra.extraChapterExamQuestions +
+        SeedMathSciExpansionBank.mathLessonQuestions +
         SeedSocialExamsBank.chapterExamQuestions +
         SeedScienceSocialExamsExtra.extraSocialQuestions +
+        SeedPersianSocialExpansionBank.socialLessonQuestions +
         SeedScienceExamsBank.chapterExamQuestions +
         SeedScienceSocialExamsExtra.extraScienceQuestions +
+        SeedMathSciExpansionBank.scienceLessonQuestions +
         SeedPersianExamsBank.chapterExamQuestions +
         SeedPersianHediehaExamsExtra.extraPersianQuestions +
+        SeedPersianSocialExpansionBank.persianLessonQuestions +
         SeedHediehaExamsBank.chapterExamQuestions +
-        SeedPersianHediehaExamsExtra.extraHediehaQuestions
+        SeedPersianHediehaExamsExtra.extraHediehaQuestions +
+        SeedHediehaExpansionBank.hediehaLessonQuestions +
+        SeedArtExamsBank.chapterExamQuestions
     val mathExpressionQuestions: List<QuizQuestion> = SeedMathExamsBank.fractionImageQuestions +
         SeedQuizBank.mathExpressionQuestions +
         SeedMathExamsExtra.extraMathExpressions
     val fractionImageQuestions: List<QuizQuestion> = SeedMathExamsBank.fractionImageQuestions
     val trueFalseQuestions: List<QuizQuestion> = SeedQuizBank.trueFalseQuestions +
-        SeedChallengesExtra.extraTrueFalseQuestions
+        SeedChallengesExtra.extraTrueFalseQuestions +
+        SeedArtExamsBank.trueFalseQuestions
     val memoryDecks: Map<String, List<Pair<String, String>>> = SeedQuizBank.memoryDecks +
         SeedChallengesExtra.extraMemoryDecks
     val memoryPairs: List<Pair<String, String>> = SeedQuizBank.memoryPairs
     val wordPuzzles: List<WordPuzzleModel> = SeedQuizBank.wordPuzzles +
         SeedChallengesExtra.extraWordPuzzles
 
-    fun questionsForChapter(chapterId: String): List<QuizQuestion> =
-        (SeedMathExamsBank.fractionImageQuestions +
+    private val allChapterTaggedQuestions: List<QuizQuestion>
+        get() = SeedMathExamsBank.fractionImageQuestions +
             SeedMathExamsBank.chapterExamQuestions +
             SeedMathExamsExtra.extraChapterExamQuestions +
             SeedMathExamsExtra.extraMathExpressions +
+            SeedMathSciExpansionBank.mathLessonQuestions +
             SeedSocialExamsBank.chapterExamQuestions +
             SeedScienceSocialExamsExtra.extraSocialQuestions +
+            SeedPersianSocialExpansionBank.socialLessonQuestions +
             SeedScienceExamsBank.chapterExamQuestions +
             SeedScienceSocialExamsExtra.extraScienceQuestions +
+            SeedMathSciExpansionBank.scienceLessonQuestions +
             SeedPersianExamsBank.chapterExamQuestions +
             SeedPersianHediehaExamsExtra.extraPersianQuestions +
+            SeedPersianSocialExpansionBank.persianLessonQuestions +
             SeedHediehaExamsBank.chapterExamQuestions +
-            SeedPersianHediehaExamsExtra.extraHediehaQuestions)
-            .filter { it.chapterTag == chapterId }
+            SeedPersianHediehaExamsExtra.extraHediehaQuestions +
+            SeedHediehaExpansionBank.hediehaLessonQuestions +
+            SeedArtExamsBank.chapterExamQuestions
+
+    fun questionsForChapter(chapterId: String): List<QuizQuestion> =
+        allChapterTaggedQuestions.filter { it.chapterTag == chapterId }.distinctBy { it.id }
+
+    fun questionsForLesson(lessonId: String): List<QuizQuestion> =
+        allChapterTaggedQuestions.filter { it.id == "exp_$lessonId" || it.id.startsWith("${lessonId}_") }
 
     val mapLocations: List<MapLocation> = listOf(
         MapLocation(

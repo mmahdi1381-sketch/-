@@ -144,7 +144,10 @@ fun ProfileScreen(
                     xpInLevel = profile.xpInCurrentLevel,
                     progress = profile.levelProgress,
                     totalStars = profile.totalStars,
-                    streakDays = profile.streakDays
+                    streakDays = profile.streakDays,
+                    dailyXpToday = profile.dailyXpToday,
+                    dailyStreakGoalXp = profile.dailyStreakGoalXp,
+                    dailyStreakAchievedToday = profile.dailyStreakAchievedToday
                 )
             }
 
