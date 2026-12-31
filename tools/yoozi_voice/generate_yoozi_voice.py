@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import http.client
 import json
 import os
 import shutil
@@ -176,10 +177,15 @@ def send_tts_request(
 
 
 RETRYABLE_HTTP_CODES = {500, 502, 503, 504}
+FATAL_HTTP_CODES = {401, 403, 404}
 
 
 class QuotaExceededError(RuntimeError):
     """Raised when the Gemini API returns HTTP 429 quota/rate-limit exhaustion."""
+
+
+class FatalApiError(RuntimeError):
+    """Raised on non-retryable auth/model errors (401, 403, 404) to stop batch hammering."""
 
 
 def verify_output_file(path: Path, fmt: str) -> tuple[bool, str]:
@@ -188,10 +194,13 @@ def verify_output_file(path: Path, fmt: str) -> tuple[bool, str]:
     size = path.stat().st_size
     if size <= 200:
         return False, f"too small ({size} B)"
-    header = path.read_bytes()[:12]
+    with path.open("rb") as fh:
+        header = fh.read(64)
     if fmt == "ogg":
         if len(header) < 4 or header[:4] != b"OggS":
             return False, "invalid OGG header"
+        if b"OpusHead" not in header:
+            return False, "missing OpusHead header"
     elif fmt == "wav":
         if not is_riff_wav(header):
             return False, "invalid WAV header"
@@ -235,6 +244,8 @@ def synthesize_clip(
             err_body = redact_secret(e.read().decode("utf-8", errors="replace")[:400], api_key)
             if e.code == 429:
                 raise QuotaExceededError(f"HTTP 429: {err_body}") from e
+            if e.code in FATAL_HTTP_CODES:
+                raise FatalApiError(f"HTTP {e.code}: {err_body}") from e
             if should_retry_without_speech_metadata(e.code, err_body):
                 print("         INFO Retrying once without speechMetadata...", flush=True)
                 try:
@@ -244,6 +255,8 @@ def synthesize_clip(
                     retry_body = redact_secret(retry_err.read().decode("utf-8", errors="replace")[:400], api_key)
                     if retry_err.code == 429:
                         raise QuotaExceededError(f"HTTP 429: {retry_body}") from retry_err
+                    if retry_err.code in FATAL_HTTP_CODES:
+                        raise FatalApiError(f"HTTP {retry_err.code}: {retry_body}") from retry_err
                     if retry_err.code in RETRYABLE_HTTP_CODES and attempt < max_attempts:
                         wait_s = 3 * attempt
                         print(f"         WARN HTTP {retry_err.code}; waiting {wait_s}s (attempt {attempt}/{max_attempts})", flush=True)
@@ -259,7 +272,7 @@ def synthesize_clip(
                 continue
             else:
                 raise RuntimeError(f"HTTP {e.code}: {err_body}") from e
-        except (urllib.error.URLError, TimeoutError) as e:
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
             msg = redact_secret(str(e), api_key)
             if attempt < max_attempts:
                 wait_s = 3 * attempt
@@ -284,10 +297,14 @@ def synthesize_clip(
 
 
 def convert_to_ogg_opus(wav_bytes: bytes, dest: Path) -> None:
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-        tmp.write(wav_bytes)
-        tmp_path = Path(tmp.name)
+    tmp_wav_path: Path | None = None
+    tmp_ogg_path: Path | None = None
     try:
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_wav:
+            tmp_wav.write(wav_bytes)
+            tmp_wav_path = Path(tmp_wav.name)
+        with tempfile.NamedTemporaryFile(dir=dest.parent, suffix=".ogg.tmp", delete=False) as tmp_ogg:
+            tmp_ogg_path = Path(tmp_ogg.name)
         subprocess.run(
             [
                 "ffmpeg",
@@ -295,7 +312,7 @@ def convert_to_ogg_opus(wav_bytes: bytes, dest: Path) -> None:
                 "-loglevel",
                 "error",
                 "-i",
-                str(tmp_path),
+                str(tmp_wav_path),
                 "-ac",
                 "1",
                 "-c:a",
@@ -306,12 +323,20 @@ def convert_to_ogg_opus(wav_bytes: bytes, dest: Path) -> None:
                 "on",
                 "-application",
                 "voip",
-                str(dest),
+                str(tmp_ogg_path),
             ],
             check=True,
         )
+        ok, detail = verify_output_file(tmp_ogg_path, "ogg")
+        if not ok:
+            raise RuntimeError(f"Encoded OGG verification failed: {detail}")
+        os.replace(tmp_ogg_path, dest)
+        tmp_ogg_path = None
     finally:
-        tmp_path.unlink(missing_ok=True)
+        if tmp_wav_path is not None:
+            tmp_wav_path.unlink(missing_ok=True)
+        if tmp_ogg_path is not None:
+            tmp_ogg_path.unlink(missing_ok=True)
 
 
 def main() -> int:
@@ -382,6 +407,7 @@ def main() -> int:
     skipped = 0
     failed: list[str] = []
     quota_hit = False
+    fatal_error: str | None = None
 
     for idx, clip in enumerate(clips, start=1):
         cid = clip["id"]
@@ -401,7 +427,16 @@ def main() -> int:
             if fmt == "ogg":
                 convert_to_ogg_opus(wav_bytes, dest)
             else:
-                dest.write_bytes(wav_bytes)
+                with tempfile.NamedTemporaryFile(dir=dest.parent, suffix=".wav.tmp", delete=False) as tmp_out:
+                    tmp_out.write(wav_bytes)
+                    tmp_out_path = Path(tmp_out.name)
+                try:
+                    ok_tmp, detail_tmp = verify_output_file(tmp_out_path, "wav")
+                    if not ok_tmp:
+                        raise RuntimeError(f"Output verification failed: {detail_tmp}")
+                    os.replace(tmp_out_path, dest)
+                finally:
+                    tmp_out_path.unlink(missing_ok=True)
             ok, detail = verify_output_file(dest, fmt)
             if not ok:
                 dest.unlink(missing_ok=True)
@@ -418,6 +453,13 @@ def main() -> int:
             )
             print("Stopping generation gracefully so valid files can be verified and saved.", flush=True)
             break
+        except FatalApiError as exc:
+            if not (dest.exists() and verify_output_file(dest, fmt)[0]):
+                dest.unlink(missing_ok=True)
+            fatal_error = redact_secret(str(exc), api_key)
+            print(f"         STOP Fatal API error on {cid}: {fatal_error}", file=sys.stderr)
+            print("Stopping immediately to avoid wasting API requests.", flush=True)
+            break
         except Exception as exc:
             if not (dest.exists() and verify_output_file(dest, fmt)[0]):
                 dest.unlink(missing_ok=True)
@@ -428,7 +470,7 @@ def main() -> int:
             time.sleep(args.delay)
 
     print(
-        f"\nDone. generated={generated}, skipped={skipped}, failed={len(failed)}, quota_hit={quota_hit}"
+        f"\nDone. generated={generated}, skipped={skipped}, failed={len(failed)}, quota_hit={quota_hit}, fatal_error={bool(fatal_error)}"
     )
     _, invalid = verify_manifest_outputs(clips, output_dir, fmt)
     missing = [item for item in invalid if "(missing)" in item]
@@ -437,7 +479,15 @@ def main() -> int:
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
     if summary_path:
         valid_count = len(clips) - len(invalid)
-        status_note = "Complete" if not invalid else ("Partial (HTTP 429 quota reached)" if quota_hit else "Partial (some clips remaining)")
+        status_note = (
+            "Complete"
+            if not invalid
+            else (
+                "Stopped (HTTP 429 quota reached)"
+                if quota_hit
+                else (f"Stopped (fatal API error: {fatal_error})" if fatal_error else "Partial (some clips remaining)")
+            )
+        )
         lines = [
             "### Yoozi Voice Generation Summary",
             f"- **Model:** `{model}` | **Voice:** `{voice}` | **Lang:** `{language_code}` | **Format:** `{fmt}`",
@@ -452,6 +502,8 @@ def main() -> int:
 
     if corrupt:
         print("Corrupt files:", ", ".join(corrupt), file=sys.stderr)
+        return 1
+    if fatal_error:
         return 1
     if failed:
         print("Failed IDs:", ", ".join(failed), file=sys.stderr)

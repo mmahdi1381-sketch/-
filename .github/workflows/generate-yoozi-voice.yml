@@ -40,6 +40,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: generate-yoozi-voice
+  cancel-in-progress: false
+
 jobs:
   generate-voice:
     name: Generate Yoozi Persian OGG voice assets (Fenrir)
@@ -195,5 +199,6 @@ jobs:
             NEW_COUNT=$(git diff --cached --name-only | wc -l | tr -d ' ')
             TOTAL_COUNT=${#FILES[@]}
             git commit -m "Save ${NEW_COUNT} Yoozi Fenrir OGG voice clips (${TOTAL_COUNT}/63 ready) [skip ci]"
+            git pull --rebase --autostash
             git push
           fi
